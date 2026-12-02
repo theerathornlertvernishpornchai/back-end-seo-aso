@@ -1,0 +1,185 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { prisma, writeAudit } from "../db.js";
+import { requireRole } from "../auth.js";
+import { conflict, forbidden, unprocessable } from "../lib/errors.js";
+import { fetchAndStoreImages, type ImageStorage } from "../lib/images.js";
+import { findMatchingStory, mergeBody } from "../lib/stories.js";
+import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
+import type { Env } from "../config.js";
+
+export const ingestSchema = z.object({
+  title: z.string().trim().min(1).max(512),
+  body: z.string().trim().min(1).max(100_000),
+  summary: z.string().trim().max(2000).optional(),
+  image_urls: z.array(z.string().url().max(2048)).max(10).default([]),
+  source_name: z.string().trim().min(1).max(191),
+  source_url: z.string().url().max(2048),
+  published_at: z.iso.datetime({ offset: true }),
+  category: z.string().trim().min(1).max(64),
+  tags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+  language: z.string().trim().min(2).max(16).default("th"),
+  agent_id: z.string().trim().min(1).max(64),
+  external_id: z.string().trim().min(1).max(191),
+});
+
+export type IngestInput = z.infer<typeof ingestSchema>;
+
+export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; storage: ImageStorage }) {
+  app.post(
+    "/v1/ingest",
+    { preHandler: requireRole("ingest"), bodyLimit: 2 * 1024 * 1024 },
+    async (request, reply) => {
+      const auth = request.auth!;
+
+      const parsed = ingestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw unprocessable(
+          "validation failed",
+          parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        );
+      }
+      const input = parsed.data;
+
+      if (auth.agentCode !== input.agent_id) {
+        throw forbidden("agent_id does not match the API key");
+      }
+
+      const category = await prisma.category.findUnique({ where: { code: input.category } });
+      if (!category) throw unprocessable(`unknown category '${input.category}'`);
+
+      let normalizedUrl: string;
+      try {
+        normalizedUrl = normalizeUrl(input.source_url);
+      } catch {
+        throw unprocessable("source_url must be an http(s) URL");
+      }
+      const publishedAt = new Date(input.published_at);
+      if (Number.isNaN(publishedAt.getTime())) throw unprocessable("published_at is invalid");
+
+      const existing = await prisma.rawItem.findUnique({
+        where: { agentId_externalId: { agentId: auth.agentId!, externalId: input.external_id } },
+        select: { id: true, storyId: true },
+      });
+      if (existing) {
+        throw conflict("duplicate_external_id", "this external_id was already ingested by this agent", {
+          raw_item_id: existing.id,
+          story_id: existing.storyId,
+        });
+      }
+
+      // ดาวน์โหลดรูปก่อนเปิด transaction เพื่อไม่ให้ค้างการเชื่อมต่อ DB ระหว่างรอเครือข่าย
+      const images = await fetchAndStoreImages(input.image_urls, deps.storage, deps.env.IMAGE_MAX_BYTES);
+
+      const hashes = {
+        normalizedUrlHash: sha256Hex(normalizedUrl),
+        contentHash: contentHash(input.title, input.body),
+      };
+
+      const outcome = await prisma.$transaction(async (tx) => {
+        const match = await findMatchingStory(tx, { ...hashes, title: input.title });
+
+        let storyId: number;
+        let storyStatus: string;
+        let outcomeKind: "created" | "merged";
+
+        if (match) {
+          const story = await tx.story.findUniqueOrThrow({ where: { id: match.storyId } });
+          const merged = mergeBody(story.body, input.body, input.source_name);
+          const updated = await tx.story.update({
+            where: { id: story.id },
+            data: { body: merged },
+          });
+          storyId = updated.id;
+          storyStatus = updated.status;
+          outcomeKind = "merged";
+        } else {
+          const created = await tx.story.create({
+            data: {
+              title: input.title,
+              body: input.body,
+              summary: input.summary ?? null,
+              categoryId: category.id,
+              tags: input.tags,
+              language: input.language,
+              contentHash: hashes.contentHash,
+              status: "draft",
+            },
+          });
+          storyId = created.id;
+          storyStatus = created.status;
+          outcomeKind = "created";
+        }
+
+        const rawItem = await tx.rawItem.create({
+          data: {
+            agentId: auth.agentId!,
+            externalId: input.external_id,
+            sourceName: input.source_name,
+            sourceUrl: input.source_url,
+            normalizedUrl,
+            normalizedUrlHash: hashes.normalizedUrlHash,
+            title: input.title,
+            body: input.body,
+            summary: input.summary ?? null,
+            contentHash: hashes.contentHash,
+            publishedAt,
+            categoryId: category.id,
+            tags: input.tags,
+            language: input.language,
+            imageUrls: input.image_urls,
+            storyId,
+          },
+        });
+
+        await tx.storySource.create({
+          data: {
+            storyId,
+            rawItemId: rawItem.id,
+            sourceName: input.source_name,
+            sourceUrl: input.source_url,
+            normalizedUrlHash: hashes.normalizedUrlHash,
+          },
+        });
+
+        if (images.stored.length > 0) {
+          await tx.image.createMany({
+            data: images.stored.map((img) => ({
+              storyId,
+              storageKey: img.storageKey,
+              sourceUrl: img.sourceUrl,
+              mime: img.mime,
+              bytes: img.bytes,
+              width: img.width,
+              height: img.height,
+            })),
+          });
+        }
+
+        await writeAudit(tx, {
+          actorKeyId: auth.keyId,
+          action: outcomeKind === "created" ? "ingest.create_story" : "ingest.merge_into_story",
+          entityType: "raw_item",
+          entityId: rawItem.id,
+          detail: {
+            story_id: storyId,
+            match_reason: match?.reason ?? null,
+            images_stored: images.stored.length,
+          },
+        });
+
+        return { storyId, storyStatus, rawItemId: rawItem.id, outcomeKind, matchReason: match?.reason ?? null };
+      });
+
+      return reply.code(201).send({
+        raw_item_id: outcome.rawItemId,
+        story_id: outcome.storyId,
+        outcome: outcome.outcomeKind,
+        match_reason: outcome.matchReason,
+        story_status: outcome.storyStatus,
+        images_stored: images.stored.length,
+        images_failed: images.failed.map((f) => ({ source_url: f.sourceUrl, reason: f.reason })),
+      });
+    },
+  );
+}

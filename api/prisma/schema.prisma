@@ -1,0 +1,238 @@
+// Phase 1 schema — ตามตารางใน docs/SPEC.md หัวข้อ 9
+// หมายเหตุ: ดัชนีที่เป็นคอลัมน์ข้อความยาว ใช้ hash (CHAR(64)) เพื่อให้เข้ากับ MySQL 5.7 (utf8mb4)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum ApiKeyRole {
+  ingest
+  consumer
+  admin
+}
+
+enum StoryStatus {
+  draft
+  approved
+  published
+  rejected
+}
+
+enum DeliveryStatus {
+  pending
+  delivered
+  failed
+}
+
+model Agent {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(64)
+  name      String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+
+  apiKeys  ApiKey[]
+  rawItems RawItem[]
+}
+
+model Consumer {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+
+  apiKeys       ApiKey[]
+  categories    ConsumerCategory[]
+  subscriptions WebhookSubscription[]
+}
+
+model Admin {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(191)
+  email     String   @unique @db.VarChar(191)
+  createdAt DateTime @default(now())
+
+  apiKeys ApiKey[]
+}
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(64)
+  name      String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+
+  consumers     ConsumerCategory[]
+  rawItems      RawItem[]
+  stories       Story[]
+  subscriptions WebhookSubscription[]
+}
+
+model ApiKey {
+  id         Int        @id @default(autoincrement())
+  name       String     @db.VarChar(191)
+  role       ApiKeyRole
+  keyHash    String     @unique @db.Char(64)
+  agentId    Int?
+  consumerId Int?
+  adminId    Int?
+  createdAt  DateTime   @default(now())
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+
+  agent    Agent?    @relation(fields: [agentId], references: [id])
+  consumer Consumer? @relation(fields: [consumerId], references: [id])
+  admin    Admin?    @relation(fields: [adminId], references: [id])
+  audits   AuditLog[]
+  approved Story[]   @relation("StoryApprovedBy")
+}
+
+model ConsumerCategory {
+  consumerId Int
+  categoryId Int
+
+  consumer Consumer @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([consumerId, categoryId])
+}
+
+model RawItem {
+  id                Int      @id @default(autoincrement())
+  agentId           Int
+  externalId        String   @db.VarChar(191)
+  sourceName        String   @db.VarChar(191)
+  sourceUrl         String   @db.Text
+  normalizedUrl     String   @db.Text
+  normalizedUrlHash String   @db.Char(64)
+  title             String   @db.VarChar(512)
+  body              String   @db.Text
+  summary           String?  @db.Text
+  contentHash       String   @db.Char(64)
+  publishedAt       DateTime?
+  categoryId        Int?
+  tags              Json
+  language          String   @db.VarChar(16)
+  imageUrls         Json
+  storyId           Int?
+  createdAt         DateTime @default(now())
+
+  agent    Agent     @relation(fields: [agentId], references: [id])
+  category Category? @relation(fields: [categoryId], references: [id])
+  story    Story?    @relation(fields: [storyId], references: [id])
+
+  @@unique([agentId, externalId])
+  @@index([normalizedUrlHash])
+  @@index([contentHash])
+  @@index([storyId])
+}
+
+model Story {
+  id                Int         @id @default(autoincrement())
+  title             String      @db.VarChar(512)
+  body              String      @db.Text
+  summary           String?     @db.Text
+  categoryId        Int?
+  tags              Json
+  language          String      @db.VarChar(16)
+  status            StoryStatus @default(draft)
+  contentHash       String      @db.Char(64)
+  approvedAt        DateTime?
+  approvedByKeyId   Int?
+  publishedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  category     Category?         @relation(fields: [categoryId], references: [id])
+  approvedBy   ApiKey?           @relation("StoryApprovedBy", fields: [approvedByKeyId], references: [id])
+  rawItems     RawItem[]
+  sources      StorySource[]
+  images       Image[]
+  deliveries   WebhookDelivery[]
+
+  @@index([status, publishedAt])
+  @@index([contentHash])
+  @@index([createdAt])
+}
+
+model StorySource {
+  id                Int      @id @default(autoincrement())
+  storyId           Int
+  rawItemId         Int
+  sourceName        String   @db.VarChar(191)
+  sourceUrl         String   @db.Text
+  normalizedUrlHash String   @db.Char(64)
+  createdAt         DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, rawItemId])
+  @@index([normalizedUrlHash])
+}
+
+model Image {
+  id           Int      @id @default(autoincrement())
+  storyId      Int
+  storageKey   String   @db.VarChar(255)
+  sourceUrl    String   @db.Text
+  mime         String   @db.VarChar(64)
+  bytes        Int
+  width        Int
+  height       Int
+  createdAt    DateTime @default(now())
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+}
+
+model WebhookSubscription {
+  id         Int      @id @default(autoincrement())
+  consumerId Int
+  categoryId Int
+  url        String   @db.Text
+  secret     String   @db.VarChar(128)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  consumer   Consumer          @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  category   Category          @relation(fields: [categoryId], references: [id])
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id             Int            @id @default(autoincrement())
+  subscriptionId Int
+  storyId        Int
+  status         DeliveryStatus @default(pending)
+  attempts       Int            @default(0)
+  nextAttemptAt  DateTime       @default(now())
+  lastError      String?        @db.Text
+  responseStatus Int?
+  payload        Json
+  createdAt      DateTime       @default(now())
+  deliveredAt    DateTime?
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  story        Story               @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, storyId])
+  @@index([status, nextAttemptAt])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorKeyId Int?
+  action     String   @db.VarChar(64)
+  entityType String   @db.VarChar(32)
+  entityId   Int
+  detail     Json?
+  createdAt  DateTime @default(now())
+
+  actor ApiKey? @relation(fields: [actorKeyId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
