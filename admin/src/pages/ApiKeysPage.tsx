@@ -1,23 +1,38 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, Check } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { Ban } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
 import { ConfirmDialog } from "../components/admin/ConfirmDialog";
-import { NeedApiKey, PendingApi } from "../components/admin/states";
+import { RevealDialog } from "../components/admin/RevealDialog";
+import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
+import { ThaiTime } from "../components/admin/status";
+import { UrlFilter } from "../components/admin/UrlControls";
 import { useToast } from "../components/admin/toast";
-import { Button, Card, CardHeader, Dialog, Field, Input, Select } from "../components/ui";
+import { Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useCreateApiKey, useHasApiKey, useRevokeApiKey } from "../lib/queries";
-import type { CreatedApiKeyDto } from "../lib/types";
+import { useAgents, useApiKeys, useConsumers, useCreateApiKey, useHasApiKey, useRevokeApiKey } from "../lib/queries";
+import type { ApiKeyDto, CreatedApiKeyDto } from "../lib/types";
 
-/** API keys (สเปก §6.5): key แสดงครั้งเดียว ปิดด้วย Esc/overlay ไม่ได้ จนกว่าจะติ๊กว่าเก็บแล้ว */
+type KeyFilter = "active" | "revoked" | "all";
+const FILTERS: KeyFilter[] = ["active", "revoked"];
+
+/**
+ * API keys (สเปก §6.5): รายการไม่มี key จริง (เก็บเฉพาะ hash) — key แสดงครั้งเดียวตอนสร้าง
+ * การเพิกถอนต้องยืนยันก่อน
+ */
 export function ApiKeysPage() {
   const { t } = useTranslation();
   const hasKey = useHasApiKey();
   const role = useCurrentRole();
   const canManage = can(role, "api_key.manage");
+  const [params] = useSearchParams();
+  const statusParam = params.get("status");
+  const filter: KeyFilter = FILTERS.find((f) => f === statusParam) ?? "all";
+  const keys = useApiKeys(filter);
+  const [revokeTarget, setRevokeTarget] = useState<ApiKeyDto | null>(null);
 
   return (
     <>
@@ -27,14 +42,83 @@ export function ApiKeysPage() {
           <NeedApiKey />
         </Card>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <CreateKeyCard disabled={!canManage} />
-          <RevokeKeyCard disabled={!canManage} />
-        </div>
+        <>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <Card>
+              <div className="border-b border-border px-5 py-3">
+                <UrlFilter
+                  options={FILTERS.map((f) => ({ value: f, label: t(`page.apiKeys.filter.${f}`) }))}
+                  label={t("page.apiKeys.filter.label")}
+                />
+              </div>
+              {keys.isPending ? (
+                <div className="flex flex-col gap-2 p-5">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-10 w-full" />
+                  ))}
+                </div>
+              ) : keys.isError ? (
+                <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+              ) : keys.data.length === 0 ? (
+                <EmptyState title={t("page.apiKeys.empty")} />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-surface-2 text-left text-xs text-muted">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">{t("page.apiKeys.columns.name")}</th>
+                        <th className="px-4 py-2.5 font-medium">{t("page.apiKeys.columns.role")}</th>
+                        <th className="px-4 py-2.5 font-medium">{t("page.apiKeys.columns.bound")}</th>
+                        <th className="px-4 py-2.5 font-medium">{t("page.apiKeys.columns.lastUsed")}</th>
+                        <th className="px-4 py-2.5 font-medium">{t("page.apiKeys.columns.state")}</th>
+                        <th className="px-4 py-2.5">
+                          <span className="sr-only">{t("action.revoke")}</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {keys.data.map((k) => (
+                        <tr key={k.id} className="hover:bg-surface-2">
+                          <td className="px-4 py-3">
+                            <span className="font-medium">{k.name}</span>
+                            <span className="ml-2 font-mono text-xs text-muted">#{k.id}</span>
+                          </td>
+                          <td className="px-4 py-3">{t(`page.apiKeys.roles.${k.role}`)}</td>
+                          <td className="px-4 py-3 font-mono text-xs">
+                            {k.agent_code ?? (k.consumer_id !== null ? `consumer #${k.consumer_id}` : t("common.dash"))}
+                          </td>
+                          <td className="px-4 py-3">{k.last_used_at ? <ThaiTime iso={k.last_used_at} mode="relative" /> : t("page.apiKeys.neverUsed")}</td>
+                          <td className="px-4 py-3">
+                            <Badge tone={k.revoked_at ? "muted" : "success"}>{k.revoked_at ? t("page.apiKeys.revoked") : t("page.apiKeys.active")}</Badge>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {!k.revoked_at && (
+                              <Button
+                                variant="secondary"
+                                className="h-8 px-3 text-xs"
+                                disabled={!canManage}
+                                onClick={() => setRevokeTarget(k)}
+                              >
+                                <Ban className="size-3.5" aria-hidden />
+                                {t("action.revoke")}
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="border-t border-border px-4 py-2 text-xs text-muted">{t("common.count", { count: keys.data.length })}</p>
+                </div>
+              )}
+            </Card>
+
+            <CreateKeyCard disabled={!canManage} />
+          </div>
+
+          <RevokeDialog target={revokeTarget} onClose={() => setRevokeTarget(null)} />
+        </>
       )}
-      <Card className="mt-6">
-        <PendingApi message={t("page.apiKeys.listPending")} />
-      </Card>
     </>
   );
 }
@@ -47,6 +131,8 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
   const toast = useToast();
   const create = useCreateApiKey();
+  const agents = useAgents();
+  const consumers = useConsumers();
   const [name, setName] = useState("");
   const [role, setRole] = useState<"ingest" | "consumer">("ingest");
   const [agentCode, setAgentCode] = useState("");
@@ -54,21 +140,19 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
   const [revealed, setRevealed] = useState<CreatedApiKeyDto | null>(null);
 
   const valid =
-    name.trim().length > 0 && (role === "ingest" ? agentCode.trim().length > 0 : Number(consumerId) > 0);
+    name.trim().length > 0 && (role === "ingest" ? agentCode.length > 0 : Number(consumerId) > 0);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
     const body =
       role === "ingest"
-        ? { name: name.trim(), role: "ingest" as const, agent_code: agentCode.trim() }
+        ? { name: name.trim(), role: "ingest" as const, agent_code: agentCode }
         : { name: name.trim(), role: "consumer" as const, consumer_id: Number(consumerId) };
     create.mutate(body, {
       onSuccess: (res) => {
         setRevealed(res);
         setName("");
-        setAgentCode("");
-        setConsumerId("");
       },
       onError: (err) => toast.error(errorText(err, t("common.unknownError"))),
     });
@@ -88,18 +172,26 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
           </Select>
         </Field>
         {role === "ingest" ? (
-          <Field label={t("page.apiKeys.fields.agentCode")} htmlFor="key-agent">
-            <Input id="key-agent" value={agentCode} onChange={(e) => setAgentCode(e.target.value)} disabled={disabled} />
+          <Field label={t("page.apiKeys.fields.agentCode")} htmlFor="key-agent" error={agents.isError ? t("common.unknownError") : undefined}>
+            <Select id="key-agent" value={agentCode} onChange={(e) => setAgentCode(e.target.value)} disabled={disabled || agents.isPending}>
+              <option value="">{t("page.apiKeys.pickAgent")}</option>
+              {(agents.data ?? []).map((a) => (
+                <option key={a.id} value={a.code}>
+                  {a.name} ({a.code})
+                </option>
+              ))}
+            </Select>
           </Field>
         ) : (
           <Field label={t("page.apiKeys.fields.consumerId")} htmlFor="key-consumer">
-            <Input
-              id="key-consumer"
-              inputMode="numeric"
-              value={consumerId}
-              onChange={(e) => setConsumerId(e.target.value.replace(/\D/g, ""))}
-              disabled={disabled}
-            />
+            <Select id="key-consumer" value={consumerId} onChange={(e) => setConsumerId(e.target.value)} disabled={disabled || consumers.isPending}>
+              <option value="">{t("page.apiKeys.pickConsumer")}</option>
+              {(consumers.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (#{c.id})
+                </option>
+              ))}
+            </Select>
           </Field>
         )}
         <div>
@@ -109,118 +201,46 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
         </div>
       </form>
 
-      {revealed && <RevealDialog result={revealed} onClose={() => setRevealed(null)} />}
+      {revealed && (
+        <RevealDialog
+          title={t("page.apiKeys.reveal.title")}
+          value={revealed.api_key}
+          warning={t("page.apiKeys.reveal.warning")}
+          meta={`${revealed.name} · #${revealed.id}`}
+          onClose={() => setRevealed(null)}
+        />
+      )}
     </Card>
   );
 }
 
-/** แสดงค่า key ครั้งเดียว: ไม่เก็บใน store/URL/cache และล้าง state เมื่อปิด */
-function RevealDialog({ result, onClose }: { result: CreatedApiKeyDto; onClose: () => void }) {
-  const { t } = useTranslation();
-  const [ack, setAck] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(result.api_key);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // clipboard ไม่พร้อม (เช่น http ที่ไม่ใช่ localhost) — ผู้ใช้คัดลอกเองได้จากกล่อง
-    }
-  };
-
-  const done = () => {
-    setAck(false);
-    onClose();
-  };
-
-  return (
-    <Dialog
-      open
-      dismissible={false}
-      onClose={() => undefined}
-      title={t("page.apiKeys.reveal.title")}
-      footer={
-        <Button variant="primary" onClick={done} disabled={!ack}>
-          {t("page.apiKeys.reveal.done")}
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted">{t("page.apiKeys.reveal.created", { id: result.id })}</p>
-        <div className="flex items-stretch gap-2">
-          <code className="flex-1 overflow-x-auto rounded-md bg-surface-2 px-3 py-2.5 font-mono text-xs break-all">{result.api_key}</code>
-          <Button variant="secondary" onClick={copy} aria-label={t("common.copy")}>
-            {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-            {copied ? t("common.copied") : t("common.copy")}
-          </Button>
-        </div>
-        <p className="rounded-md border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-sm text-warning">
-          {t("page.apiKeys.reveal.warning")}
-        </p>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-          {t("page.apiKeys.reveal.acknowledge")}
-        </label>
-      </div>
-    </Dialog>
-  );
-}
-
-function RevokeKeyCard({ disabled }: { disabled: boolean }) {
+function RevokeDialog({ target, onClose }: { target: ApiKeyDto | null; onClose: () => void }) {
   const { t } = useTranslation();
   const toast = useToast();
   const revoke = useRevokeApiKey();
-  const [id, setId] = useState("");
-  const [confirming, setConfirming] = useState(false);
-
-  const numericId = Number(id);
-  const valid = Number.isInteger(numericId) && numericId > 0;
-
-  const doRevoke = () => {
-    revoke.mutate(numericId, {
-      onSuccess: () => {
-        toast.success(t("page.apiKeys.revokeTitle"));
-        setId("");
-        setConfirming(false);
-      },
-      onError: (err) => {
-        setConfirming(false);
-        toast.error(errorText(err, t("common.unknownError")));
-      },
-    });
-  };
+  if (!target) return null;
 
   return (
-    <Card>
-      <CardHeader title={t("page.apiKeys.revokeTitle")} />
-      <form
-        className="flex flex-col gap-4 p-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid) setConfirming(true);
-        }}
-      >
-        <Field label={t("page.apiKeys.revokeId")} htmlFor="revoke-id">
-          <Input id="revoke-id" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} disabled={disabled} />
-        </Field>
-        <div>
-          <Button type="submit" variant="danger" disabled={disabled || !valid}>
-            {t("action.revoke")}
-          </Button>
-        </div>
-      </form>
-      <ConfirmDialog
-        open={confirming}
-        title={t("page.apiKeys.revokeTitle")}
-        body={`#${id}. ${t("page.apiKeys.revokeWarning")}`}
-        confirmLabel={t("action.revoke")}
-        danger
-        loading={revoke.isPending}
-        onConfirm={doRevoke}
-        onCancel={() => setConfirming(false)}
-      />
-    </Card>
+    <ConfirmDialog
+      open
+      title={t("page.apiKeys.revokeTitle")}
+      body={`${target.name} (#${target.id}). ${t("page.apiKeys.revokeWarning")}`}
+      confirmLabel={t("action.revoke")}
+      danger
+      loading={revoke.isPending}
+      onConfirm={() =>
+        revoke.mutate(target.id, {
+          onSuccess: () => {
+            toast.success(t("page.apiKeys.revokedToast"));
+            onClose();
+          },
+          onError: (err) => {
+            toast.error(errorText(err, t("common.unknownError")));
+            onClose();
+          },
+        })
+      }
+      onCancel={onClose}
+    />
   );
 }

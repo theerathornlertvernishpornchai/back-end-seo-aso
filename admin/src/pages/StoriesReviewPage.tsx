@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { useToast } from "../components/admin/toast";
 import { ProtectedImage } from "../components/admin/ProtectedImage";
+import { StoryDiff } from "../components/admin/DiffView";
 import { Button, Card, Dialog, Field, Input, Select, Skeleton, Textarea, cx } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
@@ -471,9 +472,7 @@ function StoryForm({
         </div>
 
         {tab === "diff" ? (
-          <div className="p-5">
-            <EmptyState title={t("page.storiesReview.diffPending")} />
-          </div>
+          <StoryDiff original={story.original} current={{ title, summary, body }} />
         ) : (
           <div className="flex flex-col gap-4 p-5">
             {!editable && <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-muted">{t("page.storiesReview.notEditable")}</p>}

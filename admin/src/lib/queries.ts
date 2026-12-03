@@ -1,21 +1,39 @@
 import { useSyncExternalStore } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { apiFetch, getApiKey } from "./api";
 import type {
+  AdminHealthDto,
+  AgentDto,
+  ApiKeyDto,
+  AuditDto,
   CategoryDto,
   ConsumerDto,
   CreatedApiKeyDto,
+  CreatedSubscriptionDto,
+  DashboardDto,
   DeliveryDto,
   DeliveryStatus,
   HealthDto,
+  ImageDto,
+  NavCountsDto,
+  Page,
+  RawItemDetailDto,
+  RawItemDto,
   StoryDetailDto,
   StoryDto,
   StoryStatus,
+  SubscriptionDto,
 } from "./types";
 
 /**
- * Data hooks สำหรับ endpoint ที่มีอยู่จริงใน api/ (สเปก §1 ข้อ 2)
- * endpoint ที่ยังไม่มี (nav-counts, dashboard, raw-items ฯลฯ) ยังไม่ถูกเรียก — ให้หน้าแสดง empty state
+ * Data hooks ของหลังบ้าน — ทุกตัวเรียก endpoint ที่มีอยู่จริงใน api/
+ * การ mutate จะ invalidate เฉพาะ cache ที่เกี่ยวข้อง
  */
 
 /** subscribe การเปลี่ยน API key ใน sessionStorage (ใช้ event ที่ setApiKey ยิง) */
@@ -56,45 +74,130 @@ export function useCreateCategory() {
   });
 }
 
-// ---------- consumer / API key ----------
+export function useRenameCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) =>
+      apiFetch<CategoryDto>(`/v1/admin/categories/${id}`, { method: "PATCH", json: { name } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["categories"] }),
+  });
+}
+
+export function useDeleteCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<void>(`/v1/admin/categories/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["categories"] }),
+  });
+}
+
+// ---------- บอท (agents) ----------
+
+export function useAgents() {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["agents"],
+    queryFn: () => apiFetch<AgentDto[]>("/v1/admin/agents"),
+    enabled: hasKey,
+  });
+}
+
+export function useCreateAgent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { code: string; name: string }) =>
+      apiFetch<AgentDto>("/v1/admin/agents", { method: "POST", json: body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["agents"] });
+      void qc.invalidateQueries({ queryKey: ["admin-health"] });
+    },
+  });
+}
+
+// ---------- consumer ----------
+
+export function useConsumers() {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["consumers"],
+    queryFn: () => apiFetch<ConsumerDto[]>("/v1/admin/consumers"),
+    enabled: hasKey,
+  });
+}
 
 export function useCreateConsumer() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { name: string }) =>
       apiFetch<ConsumerDto>("/v1/admin/consumers", { method: "POST", json: body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["consumers"] }),
   });
 }
 
 export function useSetConsumerCategories() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ consumerId, categoryCodes }: { consumerId: number; categoryCodes: string[] }) =>
       apiFetch<{ consumer_id: number; category_codes: string[] }>(
         `/v1/admin/consumers/${consumerId}/categories`,
         { method: "PUT", json: { category_codes: categoryCodes } },
       ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["consumers"] }),
+  });
+}
+
+// ---------- API key ----------
+
+export function useApiKeys(status: "active" | "revoked" | "all") {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["api-keys", status],
+    queryFn: () => apiFetch<ApiKeyDto[]>(`/v1/admin/api-keys?status=${status}&limit=200`),
+    enabled: hasKey,
+    placeholderData: keepPreviousData,
   });
 }
 
 export function useCreateApiKey() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body:
       | { name: string; role: "ingest"; agent_code: string }
       | { name: string; role: "consumer"; consumer_id: number }) =>
       apiFetch<CreatedApiKeyDto>("/v1/admin/api-keys", { method: "POST", json: body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["api-keys"] }),
   });
 }
 
 export function useRevokeApiKey() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) =>
       apiFetch<{ id: number; revoked_at: string }>(`/v1/admin/api-keys/${id}/revoke`, { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["api-keys"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 }
 
-export function useCreateAgent() {
+// ---------- webhook subscriptions ----------
+
+export function useSubscriptions() {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["subscriptions"],
+    queryFn: () => apiFetch<SubscriptionDto[]>("/v1/admin/webhook-subscriptions?limit=200"),
+    enabled: hasKey,
+  });
+}
+
+export function useCreateSubscription() {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { code: string; name: string }) =>
-      apiFetch<{ id: number; code: string; name: string }>("/v1/admin/agents", { method: "POST", json: body }),
+    mutationFn: (body: { consumer_id: number; category_code: string; url: string }) =>
+      apiFetch<CreatedSubscriptionDto>("/v1/admin/webhook-subscriptions", { method: "POST", json: body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["subscriptions"] }),
   });
 }
 
@@ -160,11 +263,81 @@ export function useStoryTransition(id: number) {
       void qc.invalidateQueries({ queryKey: ["story", id] });
       void qc.invalidateQueries({ queryKey: ["stories"] });
       void qc.invalidateQueries({ queryKey: ["nav-counts"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }
 
-// ---------- webhook ----------
+// ---------- raw items / ingestion / รูป / audit (cursor pagination) ----------
+
+export interface RawItemFilters {
+  agent_code?: string;
+  story_status?: StoryStatus;
+  category?: string;
+  q?: string;
+}
+
+function withParams(path: string, params: Record<string, string | number | undefined | null>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `${path}?${s}` : path;
+}
+
+export function useRawItems(filters: RawItemFilters) {
+  const hasKey = useHasApiKey();
+  return useInfiniteQuery({
+    queryKey: ["raw-items", filters],
+    enabled: hasKey,
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) =>
+      apiFetch<Page<RawItemDto>>(withParams("/v1/admin/raw-items", { ...filters, limit: 50, cursor: pageParam })),
+    getNextPageParam: (last) => last.next_cursor,
+  });
+}
+
+export function useRawItem(id: number | null) {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["raw-item", id],
+    enabled: hasKey && id !== null,
+    queryFn: () => apiFetch<RawItemDetailDto>(`/v1/admin/raw-items/${id}`),
+  });
+}
+
+export function useImages() {
+  const hasKey = useHasApiKey();
+  return useInfiniteQuery({
+    queryKey: ["images"],
+    enabled: hasKey,
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) =>
+      apiFetch<Page<ImageDto>>(withParams("/v1/admin/images", { limit: 48, cursor: pageParam })),
+    getNextPageParam: (last) => last.next_cursor,
+  });
+}
+
+export interface AuditFilters {
+  entity_type?: string;
+  action?: string;
+  action_prefix?: string;
+}
+
+export function useAuditLogs(filters: AuditFilters) {
+  const hasKey = useHasApiKey();
+  return useInfiniteQuery({
+    queryKey: ["audit-logs", filters],
+    enabled: hasKey,
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) =>
+      apiFetch<Page<AuditDto>>(withParams("/v1/admin/audit-logs", { ...filters, limit: 50, cursor: pageParam })),
+    getNextPageParam: (last) => last.next_cursor,
+  });
+}
+
+// ---------- ส่งข่าว (deliveries) ----------
 
 export function useDeliveries(status?: DeliveryStatus, limit = 50) {
   const hasKey = useHasApiKey();
@@ -186,18 +359,14 @@ export function useRetryDelivery() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["deliveries"] });
       void qc.invalidateQueries({ queryKey: ["nav-counts"] });
+      void qc.invalidateQueries({ queryKey: ["admin-health"] });
     },
   });
 }
 
-// ---------- badge + health ----------
+// ---------- ตัวเลขสรุป / dashboard / health ----------
 
-/**
- * badge แทน nav-counts (ยังไม่มี endpoint) — คำนวณจาก list ที่มีอยู่แล้ว
- * - reviewQueue = จำนวน draft (ตัดที่ 100)
- * - webhookFailures = delivery สถานะ failed (ตัดที่ 200)
- * rawPending และ failed (ingest) ยังไม่มีแหล่งข้อมูล → null (ซ่อน badge)
- */
+/** badge ของ sidebar และ topbar — จาก GET /v1/admin/nav-counts */
 export function useNavCounts() {
   const hasKey = useHasApiKey();
   return useQuery({
@@ -205,18 +374,29 @@ export function useNavCounts() {
     enabled: hasKey,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    queryFn: async () => {
-      const [drafts, failed] = await Promise.all([
-        apiFetch<StoryDto[]>("/v1/admin/stories?status=draft&limit=100"),
-        apiFetch<DeliveryDto[]>("/v1/admin/webhook-deliveries?status=failed&limit=200"),
-      ]);
-      return {
-        rawPending: null as number | null,
-        reviewQueue: drafts.length,
-        failed: null as number | null,
-        webhookFailures: failed.length,
-      };
-    },
+    queryFn: () => apiFetch<NavCountsDto>("/v1/admin/nav-counts"),
+  });
+}
+
+export function useDashboard(range: "today" | "7d") {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["dashboard", range],
+    enabled: hasKey,
+    refetchInterval: 60_000,
+    queryFn: () => apiFetch<DashboardDto>(`/v1/admin/dashboard?range=${range}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** สุขภาพระบบฉบับเต็ม (ต้องมี API key) — 503 หมายถึง DB ใช้ไม่ได้ */
+export function useAdminHealth() {
+  const hasKey = useHasApiKey();
+  return useQuery({
+    queryKey: ["admin-health"],
+    enabled: hasKey,
+    refetchInterval: 60_000,
+    queryFn: () => apiFetch<AdminHealthDto>("/v1/admin/health"),
   });
 }
 

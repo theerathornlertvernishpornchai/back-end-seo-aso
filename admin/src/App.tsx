@@ -12,8 +12,13 @@ import { ApiKeysPage } from "./pages/ApiKeysPage";
 import { ApiDocsPage } from "./pages/ApiDocsPage";
 import { HealthPage } from "./pages/HealthPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RawItemsPage } from "./pages/RawItemsPage";
+import { IngestionPage } from "./pages/IngestionPage";
+import { SourcesPage } from "./pages/SourcesPage";
+import { ImagesPage } from "./pages/ImagesPage";
+import { AuditLogsPage } from "./pages/AuditLogsPage";
 
-/** 17 หน้าตาม IA (สเปก §4.2) */
+/** 17 หน้าตาม IA (สเปก §4.2) — หน้าที่ยังไม่มี endpoint (settings, users) ใช้ PendingPage */
 export default function App() {
   return (
     <Routes>
@@ -21,15 +26,15 @@ export default function App() {
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<DashboardPage />} />
 
-        <Route path="raw-items" element={<PendingPage pageKey="rawItems" />} />
-        <Route path="ingestion" element={<PendingPage pageKey="ingestion" />} />
-        <Route path="sources" element={<PendingPage pageKey="sources" />} />
+        <Route path="raw-items" element={<RawItemsPage />} />
+        <Route path="ingestion" element={<IngestionPage />} />
+        <Route path="sources" element={<SourcesPage />} />
         <Route path="failed" element={<FailedPage />} />
 
         <Route path="stories/review" element={<StoriesReviewPage />} />
         <Route path="stories" element={<StoriesPage />} />
         <Route path="categories" element={<CategoriesPage />} />
-        <Route path="images" element={<PendingPage pageKey="images" />} />
+        <Route path="images" element={<ImagesPage />} />
 
         <Route path="consumers" element={<ConsumersPage />} />
         <Route path="webhooks" element={<WebhooksPage />} />
@@ -38,7 +43,7 @@ export default function App() {
         <Route path="api-keys" element={<ApiKeysPage />} />
         <Route path="settings" element={<PendingPage pageKey="settings" />} />
         <Route path="users" element={<PendingPage pageKey="users" />} />
-        <Route path="audit-logs" element={<PendingPage pageKey="auditLogs" />} />
+        <Route path="audit-logs" element={<AuditLogsPage />} />
         <Route path="health" element={<HealthPage />} />
 
         <Route path="*" element={<NotFoundPage />} />

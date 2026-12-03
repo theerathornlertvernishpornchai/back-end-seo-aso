@@ -48,27 +48,38 @@ src/
 
 | หน้า | สถานะ | แหล่งข้อมูล |
 |---|---|---|
-| Dashboard | บางส่วน | draft count และ webhook failed จาก list endpoint, KPI อื่นเป็น "—" |
-| คิวตรวจ Stories | ใช้งานได้ | `GET/PATCH /v1/admin/stories…`, approve, reject, publish |
+| Dashboard | ใช้งานได้ | `GET /v1/admin/dashboard?range=today\|7d` (KPI 5 ตัว + Stories ล่าสุด); ingest ล้มเหลวเป็น "—" |
+| Raw items | ใช้งานได้ | `GET /v1/admin/raw-items` (กรองบอท/สถานะ/หมวด/ค้นหาหัวข้อ, cursor), `GET /v1/admin/raw-items/:id` |
+| Ingestion log | ใช้งานได้ | `GET /v1/admin/audit-logs?action_prefix=ingest.` (ไม่มีรายการที่ถูกปฏิเสธ เพราะไม่ได้บันทึกไว้) |
+| แหล่งข่าว & บอท | ใช้งานได้ | `GET/POST /v1/admin/agents`, ingest ล่าสุดจาก `GET /v1/admin/health` |
+| คิวตรวจ Stories | ใช้งานได้ | `GET/PATCH /v1/admin/stories…`, approve, reject, publish; แท็บ Diff เทียบกับ `original` |
 | Stories ทั้งหมด | ใช้งานได้ | `GET /v1/admin/stories` (กรองสถานะจาก URL) |
-| หมวดข่าว | ใช้งานได้ | `GET/POST /v1/admin/categories` |
-| Webhooks | บางส่วน | `GET /v1/admin/webhook-deliveries`, retry; แท็บ subscriptions ยังไม่มี list |
-| Failed & Retry | บางส่วน | แท็บ webhook ใช้ได้; แท็บ ingest และรูปยังไม่มี API |
-| Consumers | บางส่วน | สร้าง consumer และกำหนดหมวด; ยังไม่มี list |
-| API keys | บางส่วน | สร้าง (แสดงครั้งเดียว) และเพิกถอน; ยังไม่มี list |
-| สุขภาพระบบ | ใช้งานได้ | `GET /health` (ไม่ใช่ `/v1/admin/health` ตามสเปก) |
+| หมวดข่าว | ใช้งานได้ | `GET/POST /v1/admin/categories`, `PATCH` (แก้ชื่อ), `DELETE` (409 `category_in_use` เมื่อยังถูกใช้) |
+| รูปภาพ | ใช้งานได้ | `GET /v1/admin/images` (cursor) |
+| Webhooks | ใช้งานได้ | แท็บ deliveries: `GET …/webhook-deliveries`, retry; แท็บ subscriptions: list + สร้าง (secret แสดงครั้งเดียว) |
+| Failed & Retry | บางส่วน | แท็บ webhook ใช้ได้; แท็บ ingest และรูปที่ล้มเหลวยังไม่มีข้อมูลที่เก็บไว้ |
+| Consumers | ใช้งานได้ | `GET/POST /v1/admin/consumers`, `PUT …/categories` |
+| API keys | ใช้งานได้ | `GET /v1/admin/api-keys` (ไม่มี key จริงและ hash), สร้าง (แสดงครั้งเดียว), เพิกถอน (ยืนยันก่อน) |
+| สุขภาพระบบ | ใช้งานได้ | `GET /v1/admin/health` เมื่อมี API key (backend คิด status); ไม่มี key แสดงแค่ `GET /health` |
 | เอกสาร API | ใช้งานได้ | หน้าอ่านอย่างเดียว |
-| Raw items, Ingestion, แหล่งข่าว, รูปภาพ, ผู้ใช้, Audit log, ตั้งค่า | ยังไม่มี API | แสดง empty state |
+| Audit log | ใช้งานได้ | `GET /v1/admin/audit-logs` (กรอง entity/action, cursor) |
+| ตั้งค่า, ผู้ใช้ & บทบาท | ยังไม่มี API | แสดง empty state (ไม่มีตารางหรือระบบ role) |
 
-badge บน sidebar คำนวณจาก list ที่มีอยู่แทน `nav-counts`: จำนวน draft และ webhook ที่ล้มเหลว
+badge บน sidebar และ topbar ใช้ `GET /v1/admin/nav-counts`: `reviewQueue` = story draft, `webhookFailures` = delivery failed, `rawPending` = raw item ของ story ที่ยัง draft
+
+## ค่าเริ่มต้นที่เลือกเอง (⚑ OPEN ในสเปก ยังไม่ได้ยืนยัน)
+- ต้นฉบับสำหรับ Diff = raw item แรกที่สร้างข่าว (ไม่มี migration)
+- API key "ต้องดู" = ยังไม่ถูกเพิกถอน และไม่ได้ใช้เกิน 30 วัน หรือไม่เคยใช้
+- สุขภาพระบบ: webhook สำเร็จ ≥ 90% (ตัวอย่างอย่างน้อย 10 รายการใน 24 ชม.), คิว retry ≤ 100, บอทไม่ ingest เกิน 24 ชม. ถือว่า degraded
+- "วันนี้" ตามเวลาไทย (UTC+7)
 
 ## ยังไม่ได้ทำ / ข้อจำกัด
-- Diff tab ในคิวตรวจ: เป็น placeholder เพราะ API ไม่มี snapshot ฉบับต้นฉบับ
 - ค้นหา ⌘K ค้นได้เฉพาะเมนู ยังไม่รวม story และ raw item
 - ยังไม่มีระบบ login และ role จริง (`lib/admin/role.ts`) ทุกเมนูและปุ่มจึงแสดงอยู่
+- ไม่มี endpoint ลบ webhook subscription (ไม่อยู่ในขอบเขตที่สั่ง)
+- รายการ admin ส่วนใหญ่ใช้ `limit` ไม่ใช่ cursor (ยกเว้น raw items, ingestion, รูป, audit)
 - ฟอนต์ IBM Plex Sans Thai ยังไม่ได้โหลด ใช้ฟอนต์ระบบแทน
 - ยังไม่ได้ตั้ง ESLint
-- ยังไม่ได้ทดสอบกับข้อมูลจริง ต้องให้ MySQL ทำงานก่อน (ผ่าน `/health` ตอบ `ok`)
 
 ## ข้อตัดสินใจที่ต่างจากสเปก
 - ไม่ใช้ shadcn/Radix, react-hook-form, zod และ Recharts ทำ UI primitives เองด้วย Tailwind
