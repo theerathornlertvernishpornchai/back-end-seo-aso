@@ -4,7 +4,13 @@ import { createHmac } from "node:crypto";
 import { normalizeUrl, contentHash, titleSimilarity } from "../src/lib/text.js";
 import { isUrlAllowed, signPayload } from "../src/lib/webhooks.js";
 import { isSafeRemoteUrl } from "../src/lib/images.js";
-import { assertTransition, assertEditable, mergeBody, TITLE_SIMILARITY_THRESHOLD } from "../src/lib/stories.js";
+import {
+  assertTransition,
+  assertEditable,
+  canMergeBody,
+  mergeBody,
+  TITLE_SIMILARITY_THRESHOLD,
+} from "../src/lib/stories.js";
 import { loadEnv } from "../src/config.js";
 import { generateApiKey, hashApiKey } from "../src/auth.js";
 
@@ -109,6 +115,15 @@ describe("mergeBody", () => {
     assert.match(merged, /เนื้อหาหลัก/);
     assert.match(merged, /เพิ่มเติมจาก สำนักข่าว B/);
     assert.equal(mergeBody(merged, "เนื้อหาเพิ่มเติม", "สำนักข่าว B"), merged);
+  });
+});
+
+describe("canMergeBody", () => {
+  test("only draft stories accept merged body text from ingest", () => {
+    assert.equal(canMergeBody("draft"), true);
+    assert.equal(canMergeBody("approved"), false);
+    assert.equal(canMergeBody("published"), false);
+    assert.equal(canMergeBody("rejected"), false);
   });
 });
 

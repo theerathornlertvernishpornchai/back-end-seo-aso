@@ -4,7 +4,7 @@ import { prisma, writeAudit } from "../db.js";
 import { requireRole } from "../auth.js";
 import { conflict, forbidden, unprocessable } from "../lib/errors.js";
 import { fetchAndStoreImages, type ImageStorage } from "../lib/images.js";
-import { findMatchingStory, mergeBody } from "../lib/stories.js";
+import { canMergeBody, findMatchingStory, mergeBody } from "../lib/stories.js";
 import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
 import type { Env } from "../config.js";
 
@@ -82,16 +82,19 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
         let storyId: number;
         let storyStatus: string;
         let outcomeKind: "created" | "merged";
+        let bodyMerged = false;
 
         if (match) {
           const story = await tx.story.findUniqueOrThrow({ where: { id: match.storyId } });
-          const merged = mergeBody(story.body, input.body, input.source_name);
-          const updated = await tx.story.update({
-            where: { id: story.id },
-            data: { body: merged },
-          });
-          storyId = updated.id;
-          storyStatus = updated.status;
+          if (canMergeBody(story.status)) {
+            const merged = mergeBody(story.body, input.body, input.source_name);
+            if (merged !== story.body) {
+              await tx.story.update({ where: { id: story.id }, data: { body: merged } });
+              bodyMerged = true;
+            }
+          }
+          storyId = story.id;
+          storyStatus = story.status;
           outcomeKind = "merged";
         } else {
           const created = await tx.story.create({
@@ -163,8 +166,10 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
           entityId: rawItem.id,
           detail: {
             story_id: storyId,
+            story_status: storyStatus,
             match_reason: match?.reason ?? null,
             images_stored: images.stored.length,
+            body_merged: bodyMerged,
           },
         });
 

@@ -29,6 +29,14 @@ export function assertEditable(current: StoryStatus): void {
   }
 }
 
+/**
+ * การรวมข่าวจาก ingest จะแก้เนื้อหาของ story ได้เฉพาะตอนเป็น draft
+ * story ที่อนุมัติ/เผยแพร่แล้วยังรับข่าวดิบและแหล่งเพิ่มได้ แต่ไม่ถูกแก้ body (ดู SPEC ข้อ 7)
+ */
+export function canMergeBody(status: StoryStatus): boolean {
+  return status === "draft";
+}
+
 /** ต่อท้ายเนื้อหาจากแหล่งใหม่ โดยไม่ซ้ำกับที่มีอยู่ (ตรวจจากข้อความบางส่วนของต้นฉบับ) */
 export function mergeBody(existing: string, incoming: string, sourceName: string): string {
   const probe = incoming.trim().slice(0, 200);
