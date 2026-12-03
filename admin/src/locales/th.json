@@ -1,0 +1,335 @@
+{
+  "app": {
+    "name": "News Intake",
+    "subtitle": "หลังบ้าน",
+    "skipToContent": "ข้ามไปยังเนื้อหา"
+  },
+  "nav": {
+    "group": {
+      "overview": "ภาพรวม",
+      "intake": "ข่าวเข้า (Intake)",
+      "editorial": "เนื้อหา (Editorial)",
+      "distribution": "ส่งออก (Distribution)",
+      "system": "ระบบ (System)"
+    },
+    "item": {
+      "dashboard": "Dashboard",
+      "rawItems": "Raw items (ข่าวดิบ)",
+      "ingestion": "Ingestion log (ประวัติรับข่าว)",
+      "sources": "แหล่งข่าว & บอท",
+      "failed": "Failed & Retry (ที่ล้มเหลว)",
+      "storiesReview": "Stories — คิวตรวจ",
+      "stories": "Stories — ทั้งหมด",
+      "categories": "หมวดข่าว",
+      "images": "รูปภาพ",
+      "consumers": "Consumers",
+      "webhooks": "Webhooks & Delivery log",
+      "apiDocs": "เอกสาร API",
+      "apiKeys": "API keys",
+      "settings": "ตั้งค่า",
+      "users": "ผู้ใช้ & บทบาท",
+      "auditLogs": "Audit log",
+      "health": "สุขภาพระบบ"
+    },
+    "mainMenu": "เมนูหลัก",
+    "collapse": "ย่อเมนู",
+    "expand": "กางเมนู",
+    "openMenu": "เปิดเมนู",
+    "closeMenu": "ปิดเมนู"
+  },
+  "topbar": {
+    "search": {
+      "placeholder": "ค้นหา story, ข่าวดิบ, เมนู…",
+      "shortcut": "⌘K"
+    },
+    "health": {
+      "label": "สถานะระบบ",
+      "ok": "ปกติ",
+      "down": "ขัดข้อง",
+      "unknown": "ไม่ทราบสถานะ",
+      "viewDetails": "ดูสุขภาพระบบ"
+    },
+    "notifications": "การแจ้งเตือน",
+    "theme": {
+      "toggle": "สลับธีม",
+      "light": "สว่าง",
+      "dark": "มืด"
+    },
+    "user": {
+      "menu": "เมนูผู้ใช้",
+      "role": "ยังไม่ระบุบทบาท",
+      "apiKey": "ตั้งค่า API key",
+      "signOut": "ล้าง API key (ออก)"
+    },
+    "apiKeyNotSet": "ยังไม่ได้ตั้ง API key",
+    "apiKeySet": "ตั้ง API key แล้ว"
+  },
+  "common": {
+    "loading": "กำลังโหลด…",
+    "save": "บันทึก",
+    "cancel": "ยกเลิก",
+    "close": "ปิด",
+    "confirm": "ยืนยัน",
+    "retry": "ลองใหม่",
+    "reset": "ล้างตัวกรอง",
+    "clear": "ล้าง",
+    "search": "ค้นหา",
+    "all": "ทั้งหมด",
+    "notAvailable": "ยังไม่มี API สำหรับหน้านี้",
+    "notAvailableHint": "หน้านี้จะแสดงข้อมูลเมื่อ backend เพิ่ม endpoint แล้ว",
+    "requestId": "Request ID",
+    "dash": "—",
+    "copy": "คัดลอก",
+    "copied": "คัดลอกแล้ว ✓",
+    "count": "{{count}} รายการ",
+    "showingCount": "แสดง {{count}} รายการ",
+    "unknownError": "เกิดข้อผิดพลาด กรุณาลองใหม่",
+    "apiKeyRequired": "ต้องตั้ง API key (แอดมิน) ก่อนใช้งานหน้านี้",
+    "setApiKey": "ไปตั้ง API key"
+  },
+  "action": {
+    "approve": "อนุมัติ",
+    "reject": "ปฏิเสธ",
+    "publish": "เผยแพร่",
+    "delete": "ลบ",
+    "retry": "ลองส่งใหม่",
+    "create": "สร้าง",
+    "revoke": "เพิกถอน",
+    "next": "ถัดไป",
+    "previous": "ก่อนหน้า",
+    "view": "ดูรายละเอียด",
+    "addCategory": "เพิ่มหมวด",
+    "saveDraft": "บันทึกแบบร่าง",
+    "requireRole": "ต้องเป็น {{role}} ขึ้นไป"
+  },
+  "status": {
+    "story": {
+      "draft": "รอตรวจ",
+      "approved": "อนุมัติแล้ว",
+      "published": "เผยแพร่แล้ว",
+      "rejected": "ปฏิเสธ"
+    },
+    "delivery": {
+      "pending": "รอส่ง",
+      "delivered": "ส่งสำเร็จ",
+      "failed": "ส่งไม่สำเร็จ"
+    },
+    "common": {
+      "failed": "ล้มเหลว"
+    },
+    "raw": {
+      "new": "ใหม่",
+      "duplicate": "ซ้ำ",
+      "merged": "รวมแล้ว"
+    }
+  },
+  "page": {
+    "dashboard": {
+      "title": "ภาพรวม",
+      "description": "สรุปสถานะการรับและส่งข่าว",
+      "range": { "today": "วันนี้", "7d": "7 วัน" },
+      "kpi": {
+        "draftStories": "Stories รออนุมัติ",
+        "rawItems": "Raw items",
+        "duplicates": "ซ้ำ / ถูกรวม",
+        "ingestFailed": "Ingest ล้มเหลว 24 ชม.",
+        "webhookFailed": "Webhook ส่งไม่สำเร็จ",
+        "apiKeyAttention": "API key ใกล้หมดอายุ / ไม่ได้ใช้",
+        "hint24h": "24 ชม."
+      },
+      "recent": "รายการล่าสุด"
+    },
+    "storiesReview": {
+      "title": "คิวตรวจ Stories",
+      "description": "ตรวจและแก้ข่าวที่โมจิส่งเข้ามา แล้วอนุมัติหรือปฏิเสธ",
+      "queue": "คิวรอตรวจ",
+      "empty": "ไม่มี story รอตรวจ 🎉",
+      "emptyLink": "ดู stories ทั้งหมด",
+      "selectPrompt": "เลือก story จากคิวทางซ้ายเพื่อเริ่มตรวจ",
+      "fields": {
+        "title": "หัวข้อ",
+        "summary": "สรุป",
+        "body": "เนื้อหา",
+        "category": "หมวด",
+        "tags": "แท็ก (คั่นด้วยเครื่องหมายจุลภาค)",
+        "reviewNote": "หมายเหตุผู้ตรวจ"
+      },
+      "sources": "แหล่งที่มา",
+      "noSources": "ไม่มีแหล่งที่มา",
+      "images": "รูปภาพ",
+      "noImages": "ไม่มีรูปภาพ",
+      "meta": "ข้อมูล",
+      "updatedAt": "แก้ไขล่าสุด",
+      "rawCount": "ข่าวดิบที่รวมเข้า",
+      "autosave": {
+        "saving": "กำลังบันทึก…",
+        "saved": "บันทึกแล้ว {{time}}",
+        "failed": "บันทึกไม่สำเร็จ ลองใหม่"
+      },
+      "rejectDialog": {
+        "title": "ปฏิเสธ story",
+        "reasonLabel": "เหตุผล (จำเป็น)",
+        "reasonRequired": "กรุณาระบุเหตุผล"
+      },
+      "shortcuts": "A อนุมัติ · R ปฏิเสธ · J/K เลื่อนรายการ · N ถัดไป",
+      "notEditable": "story นี้ไม่ใช่ draft แก้ไขไม่ได้",
+      "publishHint": "เผยแพร่จะสร้าง webhook ไปยัง consumer ที่ subscribe หมวดนี้",
+      "diffPending": "Diff ระหว่างฉบับโมจิกับฉบับแก้ยังไม่พร้อม (ต้องมี snapshot ต้นฉบับจาก API)",
+      "queueLabel": { "draft": "รอตรวจ", "approved": "รอเผยแพร่" },
+      "tabs": { "edit": "ฉบับแก้ไข", "diff": "Diff" },
+      "approved": "อนุมัติ #{{id}} แล้ว",
+      "rejected": "ปฏิเสธ #{{id}} แล้ว",
+      "published": "เผยแพร่แล้ว · ส่ง webhook {{count}} รายการ",
+      "emptyApproved": "ไม่มี story รอเผยแพร่",
+      "errors": { "titleRequired": "กรุณาระบุหัวข้อ" }
+    },
+    "stories": {
+      "title": "Stories — ทั้งหมด",
+      "description": "รายการข่าวทุกสถานะ",
+      "filter": { "status": "สถานะ" },
+      "columns": {
+        "id": "ID",
+        "title": "หัวข้อ",
+        "category": "หมวด",
+        "status": "สถานะ",
+        "updated": "แก้ไขล่าสุด"
+      },
+      "empty": "ยังไม่มี story",
+      "emptyFiltered": "ไม่พบรายการที่ตรงกับตัวกรอง",
+      "emptyFiltered": "ไม่พบรายการที่ตรงกับตัวกรอง"
+    },
+    "categories": {
+      "title": "หมวดข่าว",
+      "description": "หมวดที่ใช้จัดกลุ่มข่าวและกำหนดสิทธิ์ consumer",
+      "columns": { "code": "รหัส", "name": "ชื่อ", "created": "สร้างเมื่อ" },
+      "createTitle": "เพิ่มหมวดข่าว",
+      "fields": { "code": "รหัส (a-z, 0-9, -, _)", "name": "ชื่อที่แสดง" },
+      "empty": "ยังไม่มีหมวดข่าว",
+      "errors": {
+        "code": "รหัสต้องเป็น a-z, 0-9, - หรือ _ (ไม่เกิน 64 ตัว)",
+        "name": "กรุณาระบุชื่อ"
+      }
+    },
+    "webhooks": {
+      "title": "Webhooks & Delivery log",
+      "description": "ติดตามการส่ง webhook ไปยัง consumer",
+      "tabs": { "deliveries": "Delivery log", "subscriptions": "Subscriptions" },
+      "columns": {
+        "id": "ID",
+        "story": "Story",
+        "subscription": "Subscription",
+        "status": "สถานะ",
+        "attempts": "ครั้งที่ลอง",
+        "lastError": "ข้อผิดพลาดล่าสุด",
+        "nextAttempt": "ลองครั้งถัดไป"
+      },
+      "empty": "ยังไม่มีรายการส่ง",
+      "subscriptionsPending": "ยังไม่มี API สำหรับดูรายการ subscription (มีเฉพาะการสร้าง)",
+      "retried": "ตั้งคิวส่งใหม่แล้ว"
+    },
+    "failed": {
+      "title": "Failed & Retry",
+      "description": "รายการที่ล้มเหลวและรอให้ลองใหม่",
+      "tabs": { "ingest": "Ingest", "webhook": "Webhook", "images": "รูปภาพ" },
+      "ingestPending": "ยังไม่มี API สำหรับ ingest ที่ล้มเหลว",
+      "imagesPending": "ยังไม่มี API สำหรับรูปที่ล้มเหลว",
+      "empty": "ไม่มีรายการล้มเหลว 🎉"
+    },
+    "consumers": {
+      "title": "Consumers",
+      "description": "ผู้รับข่าวผ่าน pull API และ webhook",
+      "createTitle": "สร้าง consumer",
+      "fields": { "name": "ชื่อ consumer", "id": "Consumer ID", "categories": "หมวดที่อ่านได้" },
+      "setCategories": "กำหนดหมวดที่อ่านได้",
+      "created": "สร้าง consumer แล้ว (ID {{id}})",
+      "listPending": "ยังไม่มี API สำหรับดูรายชื่อ consumer (มีเฉพาะการสร้างและกำหนดหมวด)"
+    },
+    "apiKeys": {
+      "title": "API keys",
+      "description": "คีย์สำหรับบอท ผู้รับข่าว และแอดมิน",
+      "createTitle": "สร้าง API key",
+      "fields": {
+        "name": "ชื่อ key",
+        "role": "ชนิด",
+        "agentCode": "รหัสบอท (agent_code)",
+        "consumerId": "Consumer ID"
+      },
+      "roles": { "ingest": "บอท ingest", "consumer": "Consumer pull" },
+      "revokeTitle": "เพิกถอน API key",
+      "revokeId": "API key ID",
+      "revokeWarning": "บอท/consumer ที่ใช้ key นี้จะเรียก API ไม่ได้ทันที",
+      "listPending": "ยังไม่มี API สำหรับดูรายการ key (ดู ID จากผลการสร้าง)",
+      "reveal": {
+        "title": "คัดลอก API key ตอนนี้",
+        "warning": "ค่านี้จะแสดงครั้งเดียว ปิดหน้าต่างแล้วจะดูอีกไม่ได้",
+        "acknowledge": "ฉันคัดลอกและเก็บไว้แล้ว",
+        "done": "เสร็จสิ้น",
+        "created": "สร้าง key แล้ว (ID {{id}})"
+      }
+    },
+    "categoriesForm": {
+      "title": "หมวด"
+    },
+    "rawItems": { "title": "Raw items (ข่าวดิบ)", "description": "ข่าวดิบที่บอทส่งเข้ามา", "pending": "ยังไม่มี API สำหรับ raw items" },
+    "ingestion": { "title": "Ingestion log (ประวัติรับข่าว)", "description": "ประวัติการรับข่าวแต่ละรอบ", "pending": "ยังไม่มี API สำหรับ ingestion log" },
+    "sources": { "title": "แหล่งข่าว & บอท", "description": "บอทและแหล่งข่าวที่เชื่อมต่อ", "pending": "ยังไม่มี API สำหรับแหล่งข่าวและบอท" },
+    "images": { "title": "รูปภาพ", "description": "รูปที่ดาวน์โหลดและแปลงแล้ว", "pending": "ยังไม่มี API สำหรับรายการรูปภาพ" },
+    "users": { "title": "ผู้ใช้ & บทบาท", "description": "ผู้ใช้ระบบหลังบ้าน", "pending": "ยังไม่มี API สำหรับผู้ใช้และบทบาท" },
+    "auditLogs": { "title": "Audit log", "description": "บันทึกการกระทำของแอดมิน", "pending": "ยังไม่มี API สำหรับ audit log" },
+    "settings": { "title": "ตั้งค่า", "description": "ค่าระบบ", "pending": "ยังไม่มี API สำหรับการตั้งค่า" },
+    "health": {
+      "title": "สุขภาพระบบ",
+      "description": "อ่านจาก GET /health",
+      "api": "API",
+      "db": "ฐานข้อมูล",
+      "checkedAt": "ตรวจล่าสุด",
+      "pendingMetrics": "ตัวชี้วัดอื่น (คิว retry, อัตรา ingest, webhook %) ยังไม่มี API"
+    },
+    "apiDocs": {
+      "title": "เอกสาร API",
+      "description": "endpoint สำหรับบอท, consumer และ webhook",
+      "ingest": "POST /v1/ingest — บอทส่งข่าวเข้า (ต้องใช้ API key บทบาท ingest)",
+      "feed": "GET /v1/feed — consumer ดึงข่าวตามหมวดที่ได้รับสิทธิ์",
+      "story": "GET /v1/stories/:id — ดูข่าวรายชิ้น",
+      "webhook": "Webhook — ส่งแบบ POST ไปยัง URL ใน allowlist พร้อมลายเซ็นที่ตรวจได้ด้วย secret"
+    }
+  },
+  "dialog": {
+    "confirmTitle": "ยืนยันการทำรายการ",
+    "rejectReason": "เหตุผล"
+  },
+  "state": {
+    "error": {
+      "title": "โหลดข้อมูลไม่สำเร็จ",
+      "requestId": "Request ID"
+    },
+    "forbidden": {
+      "title": "ต้องใช้บทบาท {{roles}} ขึ้นไป",
+      "back": "กลับไป Dashboard"
+    },
+    "notFound": {
+      "title": "ไม่พบหน้านี้",
+      "back": "กลับไป Dashboard"
+    },
+    "emptyFiltered": "ไม่พบรายการที่ตรงกับตัวกรอง",
+    "clearFilters": "ล้างตัวกรอง"
+  },
+  "toast": {
+    "success": "สำเร็จ",
+    "error": "ไม่สำเร็จ"
+  },
+  "apiKeyDialog": {
+    "title": "ตั้ง API key สำหรับแอดมิน",
+    "description": "ใช้ header X-API-Key ทุกคำขอ เก็บไว้ในแท็บนี้เท่านั้น (sessionStorage) และจะหายเมื่อปิดแท็บ",
+    "label": "Admin API key",
+    "placeholder": "nik_…",
+    "save": "บันทึก",
+    "clear": "ล้าง key"
+  },
+  "time": {
+    "justNow": "เมื่อสักครู่",
+    "minutesAgo": "{{count}} นาทีที่แล้ว",
+    "hoursAgo": "{{count}} ชั่วโมงที่แล้ว",
+    "none": "—"
+  }
+}
