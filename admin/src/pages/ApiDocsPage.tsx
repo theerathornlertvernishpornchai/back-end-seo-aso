@@ -5,7 +5,7 @@ import { Card, CardHeader } from "../components/ui";
 const SAMPLES = {
   ingest: `curl -X POST http://127.0.0.1:3000/v1/ingest \\
   -H "X-API-Key: <ingest key>" -H "Content-Type: application/json" \\
-  -d '{"title":"ตัวอย่าง","body":"เนื้อหา…","source_name":"สื่อ","source_url":"https://example.com/a"}'`,
+  -d '{"title":"ตัวอย่างหัวข้อข่าว","body":"เนื้อหาข่าว…","summary":"สรุปสั้น","image_urls":[],"source_name":"ชื่อสื่อ","source_url":"https://example.com/original","published_at":"2026-12-03T10:00:00+07:00","category":"technology","tags":["ตัวอย่าง"],"language":"th","agent_id":"moji","external_id":"example-001"}'`,
   feed: `curl http://127.0.0.1:3000/v1/feed -H "X-API-Key: <consumer key>"`,
   story: `curl http://127.0.0.1:3000/v1/stories/1 -H "X-API-Key: <consumer key>"`,
 };

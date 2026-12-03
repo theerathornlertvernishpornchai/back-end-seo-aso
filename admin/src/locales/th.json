@@ -181,6 +181,7 @@
       "rejected": "ปฏิเสธ #{{id}} แล้ว",
       "published": "เผยแพร่แล้ว · ส่ง webhook {{count}} รายการ",
       "emptyApproved": "ไม่มี story รอเผยแพร่",
+      "imageFailed": "โหลดรูปไม่สำเร็จ",
       "errors": { "titleRequired": "กรุณาระบุหัวข้อ" }
     },
     "stories": {

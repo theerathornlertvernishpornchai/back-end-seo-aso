@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../components/admin/ConfirmDialog";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { useToast } from "../components/admin/toast";
+import { ProtectedImage } from "../components/admin/ProtectedImage";
 import { Button, Card, Dialog, Field, Input, Select, Skeleton, Textarea, cx } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
@@ -542,7 +543,7 @@ function StoryForm({
           ) : (
             <div className="grid grid-cols-2 gap-2">
               {story.images.map((img) => (
-                <img key={img.url} src={img.url} alt="" loading="lazy" className="aspect-video w-full rounded-md object-cover" />
+                <ProtectedImage key={img.url} src={img.url} alt="" />
               ))}
             </div>
           )}

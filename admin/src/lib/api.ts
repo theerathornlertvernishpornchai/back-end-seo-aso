@@ -57,6 +57,21 @@ export async function apiFetch<T>(path: string, init: RequestInit & { json?: unk
   return data as T;
 }
 
+/**
+ * โหลดรูปที่ต้องใช้ API key (เช่น รูปของ draft ที่ /storage/images/:key ต้องมี X-API-Key)
+ * <img> ส่ง header ไม่ได้ จึงดึงเป็น blob แล้วให้ใช้ object URL
+ * URL จาก API เป็น absolute (PUBLIC_BASE_URL) จึงตัดเหลือ path + query เพื่อให้ผ่าน proxy ของ Vite (ไม่มี CORS)
+ */
+export async function fetchProtectedBlob(url: string): Promise<Blob> {
+  const u = new URL(url, window.location.origin);
+  const headers = new Headers();
+  const key = getApiKey();
+  if (key) headers.set("X-API-Key", key);
+  const res = await fetch(u.pathname + u.search, { headers });
+  if (!res.ok) throw new ApiError(res.status, "image_error", "โหลดรูปไม่สำเร็จ");
+  return res.blob();
+}
+
 function safeJson(text: string): unknown {
   try {
     return JSON.parse(text);

@@ -5,7 +5,7 @@ UI shell และ page templates ตาม `admin-shell-spec.md` (v0.2) ทำ�
 
 ## รันในเครื่อง
 
-1. รัน API ก่อน (ดู `api/README` หรือ README หลัก) ให้ `http://127.0.0.1:3000/health` ตอบได้
+1. รัน API ก่อน (ดูขั้นตอนใน README หลักของโปรเจกต์) ให้ `http://127.0.0.1:3000/health` ตอบได้
 2. ติดตั้งและรัน admin
    ```bash
    cd admin
