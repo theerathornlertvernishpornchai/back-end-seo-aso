@@ -4,23 +4,24 @@
 
 ข่าวจะถูกส่งเข้ามาโดย AI agents ผ่าน `POST /v1/ingest` ในช่วงพัฒนา โมจิ (Moji) ซึ่งเป็นผู้ช่วยบน Grok Bot จะทำหน้าที่รวมข่าวจากหลายแหล่งให้เหลือเรื่องเดียว แล้วส่งเข้า ingest เอง ตัวแบ็กเอนด์ไม่เก็บ AI key
 
-รายละเอียดสเปกเฟส 1 ทั้งหมดอยู่ใน [docs/SPEC.md](docs/SPEC.md)
+รายละเอียดสเปกเฟส 1 ทั้งหมดอยู่ใน [docs/SPEC.md](docs/SPEC.md) และสถานะการทำงานจริงของหน้าแอดมินอยู่ใน [admin/README.md](admin/README.md)
 
 ## ขอบเขตเฟส 1
 
 - **รับเข้า:** `POST /v1/ingest` ให้บอทส่งข่าวเข้ามา
 - **ส่งออก:** pull API แยกตามหมวด (`GET /v1/feed`, `GET /v1/stories/:id`) พร้อม consumer API key ที่จำกัดหมวด และ webhook ที่ push ไปเฉพาะโดเมนใน allowlist
-- **อนุมัติข่าว:** ผ่าน API ของแอดมิน (`/v1/admin/...`) ไม่มีหน้า UI
-- **หน้าแอดมิน (React + Vite ใน `/admin`):** เลื่อนไปเฟส 2
+- **อนุมัติข่าว:** ผ่าน API ของแอดมิน (`/v1/admin/...`) และหน้าหลังบ้านใน `admin/`
+- **หน้าแอดมิน (React + Vite ใน `admin/`):** มี UI และหน้าหลักแล้ว ใช้ admin API key ผ่านเมนูผู้ใช้ ส่วน login ด้วยอีเมลรหัสผ่านและบทบาทผู้ใช้หลายระดับยังเป็นเฟส 2
 
 ## โครงสร้าง
 
 - `api/` — แบ็กเอนด์ Node.js + TypeScript + Fastify + Zod + Prisma (MySQL) + sharp
+- `admin/` — หน้าหลังบ้านแอดมิน React + Vite + Tailwind (ดู `admin/README.md`)
 - `docs/SPEC.md` — สเปกเฟส 1
 
 ## รันในเครื่อง
 
-ไม่ใช้ Docker และไม่ใช้ cloud ฐานข้อมูลใช้ MySQL ที่รันในเครื่อง (เช่น Laragon)
+ไม่ใช้ Docker และไม่ใช้ cloud ฐานข้อมูลใช้ MySQL ที่รันในเครื่อง (เช่น Laragon; ทดสอบแล้วบน MySQL 5.7)
 
 1. ติดตั้ง Node.js 20 ขึ้นไป
 2. เปิด MySQL ในเครื่อง (Laragon: กด Start All) แล้วสร้างฐานข้อมูล `news_intake`
@@ -34,10 +35,11 @@
    npm install
    npm run prisma:generate
    ```
-5. รัน migration
+5. ใช้ migration ที่มีอยู่แล้ว (`prisma/migrations/20261202080533_init`)
    ```bash
-   npm run prisma:migrate -- --name init
+   npm run prisma:deploy
    ```
+   ตอนพัฒนาและต้องการสร้าง migration ใหม่ ใช้ `npm run prisma:migrate -- --name <ชื่อ>`
 6. สร้าง admin API key ตัวแรก (แสดงครั้งเดียว เก็บไว้ให้ดี)
    ```bash
    npm run key:create -- --name "Local Admin" --email admin@local.test
@@ -47,12 +49,19 @@
    npm run dev
    ```
    ทดสอบว่าทำงาน: `GET http://127.0.0.1:3000/health`
+8. (ไม่บังคับ) รันหน้าแอดมิน ในอีกเทอร์มินัล
+   ```bash
+   cd admin
+   npm install
+   npm run dev
+   ```
+   เปิด `http://localhost:5173/admin` แล้วตั้ง admin key จากเมนูผู้ใช้ (เก็บใน sessionStorage ของแท็บ)
 
 ### คำสั่งอื่น
 
-- `npm test` — unit tests
-- `npm run typecheck` — ตรวจ type
-- `npm run build && npm start` — รันจาก `dist/`
+- `npm test` — unit tests (ใน `api/`)
+- `npm run typecheck` — ตรวจ type (ใน `api/`)
+- `npm run build && npm start` — รันจาก `dist/` (ใน `api/`)
 
 ### ขั้นตอนเริ่มต้นใช้งานผ่าน API (ตัวอย่าง)
 
@@ -63,6 +72,8 @@
 3. สร้าง API key ของบอท: `POST /v1/admin/api-keys` `{"name":"moji ingest","role":"ingest","agent_code":"moji"}`
 4. สร้าง consumer และกำหนดหมวด: `POST /v1/admin/consumers` แล้ว `PUT /v1/admin/consumers/:id/categories` `{"category_codes":["technology"]}`
 5. สร้าง API key ของ consumer: `POST /v1/admin/api-keys` `{"name":"web A","role":"consumer","consumer_id":1}`
+
+หน้าแอดมินทำขั้นตอนเหล่านี้ได้เช่นกัน (หมวด, บอท, consumer, API key, webhook subscription)
 
 ## ตัวอย่าง JSON ของข่าว 1 ชิ้นที่ส่งเข้า ingest
 
