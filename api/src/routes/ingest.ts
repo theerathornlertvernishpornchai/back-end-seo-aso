@@ -1,9 +1,10 @@
+import type { StoryStatus } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, writeAudit } from "../db.js";
 import { requireRole } from "../auth.js";
 import { conflict, forbidden, unprocessable } from "../lib/errors.js";
-import { fetchAndStoreImages, type ImageStorage } from "../lib/images.js";
+import { fetchAndStoreImages, type ImageFailure, type ImageStorage, type StoredImage } from "../lib/images.js";
 import { canMergeBody, findMatchingStory, mergeBody } from "../lib/stories.js";
 import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
 import type { Env } from "../config.js";
@@ -68,19 +69,29 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
         });
       }
 
-      // ดาวน์โหลดรูปก่อนเปิด transaction เพื่อไม่ให้ค้างการเชื่อมต่อ DB ระหว่างรอเครือข่าย
-      const images = await fetchAndStoreImages(input.image_urls, deps.storage, deps.env.IMAGE_MAX_BYTES);
-
       const hashes = {
         normalizedUrlHash: sha256Hex(normalizedUrl),
         contentHash: contentHash(input.title, input.body),
       };
 
+      // ถ้าข่าวนี้จะรวมเข้า story ที่ approved/published จะไม่ดาวน์โหลดรูปเลย (ล็อกรูปตาม SPEC ข้อ 5)
+      // ตรวจล่วงหน้านอก transaction เพื่อไม่ให้เขียนไฟล์ที่ไม่จำเป็น; ใน transaction ยังตรวจสถานะซ้ำก่อนผูกรูปจริง
+      const preMatch = await findMatchingStory(prisma, { ...hashes, title: input.title });
+      const preStatus = preMatch
+        ? (await prisma.story.findUnique({ where: { id: preMatch.storyId }, select: { status: true } }))?.status
+        : undefined;
+      const imagesLocked = preStatus !== undefined && !canMergeBody(preStatus);
+
+      // ดาวน์โหลดรูปก่อนเปิด transaction เพื่อไม่ให้ค้างการเชื่อมต่อ DB ระหว่างรอเครือข่าย
+      const images: { stored: StoredImage[]; failed: ImageFailure[] } = imagesLocked
+        ? { stored: [], failed: [] }
+        : await fetchAndStoreImages(input.image_urls, deps.storage, deps.env.IMAGE_MAX_BYTES);
+
       const outcome = await prisma.$transaction(async (tx) => {
         const match = await findMatchingStory(tx, { ...hashes, title: input.title });
 
         let storyId: number;
-        let storyStatus: string;
+        let storyStatus: StoryStatus;
         let outcomeKind: "created" | "merged";
         let bodyMerged = false;
 
@@ -145,7 +156,11 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
           },
         });
 
-        if (images.stored.length > 0) {
+        // ตรวจสถานะซ้ำใน transaction: ถ้า story ถูกอนุมัติระหว่างทาง จะไม่ผูกรูปเข้า story นั้น
+        const attachImages = outcomeKind === "created" || canMergeBody(storyStatus);
+        const imagesAttached = attachImages ? images.stored.length : 0;
+
+        if (attachImages && images.stored.length > 0) {
           await tx.image.createMany({
             data: images.stored.map((img) => ({
               storyId,
@@ -168,12 +183,21 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
             story_id: storyId,
             story_status: storyStatus,
             match_reason: match?.reason ?? null,
-            images_stored: images.stored.length,
+            images_stored: imagesAttached,
+            images_locked: !attachImages,
             body_merged: bodyMerged,
           },
         });
 
-        return { storyId, storyStatus, rawItemId: rawItem.id, outcomeKind, matchReason: match?.reason ?? null };
+        return {
+          storyId,
+          storyStatus,
+          rawItemId: rawItem.id,
+          outcomeKind,
+          matchReason: match?.reason ?? null,
+          imagesAttached,
+          imagesLocked: !attachImages,
+        };
       });
 
       return reply.code(201).send({
@@ -182,7 +206,8 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
         outcome: outcome.outcomeKind,
         match_reason: outcome.matchReason,
         story_status: outcome.storyStatus,
-        images_stored: images.stored.length,
+        images_stored: outcome.imagesAttached,
+        images_locked: outcome.imagesLocked,
         images_failed: images.failed.map((f) => ({ source_url: f.sourceUrl, reason: f.reason })),
       });
     },

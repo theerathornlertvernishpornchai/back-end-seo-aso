@@ -77,7 +77,7 @@ badge บน sidebar และ topbar ใช้ `GET /v1/admin/nav-counts`: `rev
 - ค้นหา ⌘K ค้นได้เฉพาะเมนู ยังไม่รวม story และ raw item
 - ยังไม่มีระบบ login และ role จริง (`lib/admin/role.ts`) ทุกเมนูและปุ่มจึงแสดงอยู่
 - ไม่มี endpoint ลบ webhook subscription (ไม่อยู่ในขอบเขตที่สั่ง)
-- ข่าวที่รวมเข้า story ที่ approved/published ไม่แก้ body แล้ว (ดู SPEC ข้อ 5) story ที่ถูกรวมก่อนหน้านี้ยังมีเนื้อหาที่ต่อท้ายไว้
+- ข่าวที่รวมเข้า story ที่ approved/published ไม่แก้ body และไม่ผูกรูปใหม่แล้ว (ดู SPEC ข้อ 5) story ที่ถูกรวมก่อนหน้านี้ยังมีเนื้อหาที่ต่อท้ายไว้และรูปที่ผูกไว้
 - รายการ admin ส่วนใหญ่ใช้ `limit` ไม่ใช่ cursor (ยกเว้น raw items, ingestion, รูป, audit)
 - ฟอนต์ IBM Plex Sans Thai ยังไม่ได้โหลด ใช้ฟอนต์ระบบแทน
 - ยังไม่ได้ตั้ง ESLint
