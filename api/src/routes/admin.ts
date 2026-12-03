@@ -20,6 +20,8 @@ const categoryBody = z.object({
   name: z.string().trim().min(1).max(191),
 });
 
+const categoryPatchBody = z.object({ name: z.string().trim().min(1).max(191) }).strict();
+
 const agentBody = z.object({
   code: z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "use lowercase letters, digits, - or _"),
   name: z.string().trim().min(1).max(191),
@@ -106,6 +108,52 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
 
   app.get("/v1/admin/categories", admin, async () => {
     return prisma.category.findMany({ orderBy: { code: "asc" } });
+  });
+
+  // แก้ได้เฉพาะชื่อ — code ใช้อ้างอิงจาก ingest และ consumer จึงแก้ไม่ได้
+  app.patch<{ Params: { id: string } }>("/v1/admin/categories/:id", admin, async (request) => {
+    const id = parseIdParam(request.params);
+    const body = parse(categoryPatchBody, request.body);
+    return prisma.$transaction(async (tx) => {
+      const c = await tx.category.findUnique({ where: { id } });
+      if (!c) throw notFound("category");
+      const updated = await tx.category.update({ where: { id }, data: { name: body.name } });
+      await writeAudit(tx, {
+        actorKeyId: request.auth!.keyId,
+        action: "category.update",
+        entityType: "category",
+        entityId: id,
+        detail: { from: c.name, to: body.name },
+      });
+      return updated;
+    });
+  });
+
+  // ลบได้เมื่อไม่มีการอ้างอิงเลย มิฉะนั้นตอบ 409 พร้อมรายละเอียดการใช้งาน
+  app.delete<{ Params: { id: string } }>("/v1/admin/categories/:id", admin, async (request, reply) => {
+    const id = parseIdParam(request.params);
+    await prisma.$transaction(async (tx) => {
+      const c = await tx.category.findUnique({ where: { id } });
+      if (!c) throw notFound("category");
+      const usage = {
+        stories: await tx.story.count({ where: { categoryId: id } }),
+        raw_items: await tx.rawItem.count({ where: { categoryId: id } }),
+        consumer_links: await tx.consumerCategory.count({ where: { categoryId: id } }),
+        webhook_subscriptions: await tx.webhookSubscription.count({ where: { categoryId: id } }),
+      };
+      if (Object.values(usage).some((n) => n > 0)) {
+        throw conflict("category_in_use", "category is still in use", usage);
+      }
+      await tx.category.delete({ where: { id } });
+      await writeAudit(tx, {
+        actorKeyId: request.auth!.keyId,
+        action: "category.delete",
+        entityType: "category",
+        entityId: id,
+        detail: { code: c.code },
+      });
+    });
+    return reply.code(204).send();
   });
 
   app.post("/v1/admin/agents", admin, async (request, reply) => {
@@ -319,8 +367,22 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       },
     });
     if (!story) throw notFound("story");
+    // ต้นฉบับ = raw item แรกที่สร้างข่าวนี้ ใช้เป็นฐานของ diff ในหน้า review
+    const first = await prisma.rawItem.findFirst({ where: { storyId: id }, orderBy: { id: "asc" } });
     return {
       ...toStoryDto(story, base),
+      original: first
+        ? {
+            raw_item_id: first.id,
+            title: first.title,
+            body: first.body,
+            summary: first.summary,
+            source_name: first.sourceName,
+            source_url: first.sourceUrl,
+            published_at: first.publishedAt?.toISOString() ?? null,
+          }
+        : null,
+      merged_raw_items: Math.max(0, story.rawItems.length - 1),
       raw_items: story.rawItems.map((r) => ({
         id: r.id,
         agent_id: r.agentId,

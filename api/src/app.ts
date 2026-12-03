@@ -5,6 +5,7 @@ import type { ImageStorage } from "./lib/images.js";
 import { registerIngestRoutes } from "./routes/ingest.js";
 import { registerConsumerRoutes } from "./routes/consumer.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { registerAdminReadRoutes } from "./routes/admin-read.js";
 import { prisma } from "./db.js";
 
 export interface AppDeps {
@@ -56,6 +57,7 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
   registerIngestRoutes(app, { env, storage });
   registerConsumerRoutes(app, { env, storage });
   registerAdminRoutes(app, { env });
+  registerAdminReadRoutes(app, { env });
 
   return app;
 }
