@@ -29,7 +29,8 @@
       "settings": "ตั้งค่า",
       "users": "ผู้ใช้ & บทบาท",
       "auditLogs": "Audit log",
-      "health": "สุขภาพระบบ"
+      "health": "สุขภาพระบบ",
+      "deploy": "Server Deploy"
     },
     "mainMenu": "เมนูหลัก",
     "collapse": "ย่อเมนู",
@@ -586,6 +587,182 @@
       "feed": "GET /v1/feed — consumer ดึงข่าวตามหมวดที่ได้รับสิทธิ์",
       "story": "GET /v1/stories/:id — ดูข่าวรายชิ้น",
       "webhook": "Webhook — ส่งแบบ POST ไปยัง URL ใน allowlist พร้อมลายเซ็นที่ตรวจได้ด้วย secret"
+    },
+    "deploy": {
+      "title": "Server Deploy",
+      "description": "อัปโหลดเว็บด้านหน้าไปยังเซิร์ฟเวอร์ปลายทาง — เลือกเซิร์ฟเวอร์ เลือกโดเมน แล้วลากไฟล์ .zip มาวาง",
+      "notConfigured": "ระบบ Deploy ยังไม่ได้ตั้งค่าที่ฝั่งเซิร์ฟเวอร์ (ขาด DEPLOY_SECRET_KEY) — ติดต่อ owner/ops",
+      "steps": {
+        "target": "1. เลือกเซิร์ฟเวอร์ปลายทาง",
+        "site": "2. เลือกไซต์",
+        "drop": "3. วางไฟล์เพื่อ Deploy",
+        "history": "ประวัติการ Deploy"
+      },
+      "deploy": "Deploy",
+      "uploading": "กำลังอัปโหลด…",
+      "progress": "ความคืบหน้า",
+      "done": "Deploy สำเร็จ",
+      "failed": "Deploy ไม่สำเร็จ — ดู log ด้านล่าง",
+      "rolledBack": "ย้อนกลับเรียบร้อย",
+      "status": {
+        "succeeded": "สำเร็จ",
+        "failed": "ล้มเหลว",
+        "running": "กำลังทำงาน"
+      },
+      "kind": {
+        "spa": "React / SPA ที่ build แล้ว",
+        "static": "HTML / JS / CSS",
+        "nextjs": "Next.js (standalone)"
+      },
+      "kindHint": {
+        "spa": "zip ของโฟลเดอร์ build (เช่น dist/) ที่มี index.html — เส้นทางที่ไม่พบจะ fallback ไป index.html",
+        "static": "zip ของไฟล์เว็บ ต้องมี index.html — ไม่ต้องใช้ port",
+        "nextjs": "zip ของ .next/standalone (รวม server.js, .next/static และ public ถ้ามี) — ระบบจัด port ให้อัตโนมัติ"
+      },
+      "block": {
+        "disabled": "เซิร์ฟเวอร์นี้ถูกปิดใช้งาน",
+        "unverified": "ยังไม่ได้ยืนยัน host key ของเซิร์ฟเวอร์นี้ — ให้ owner ทดสอบและยืนยันก่อน",
+        "noSite": "ยังไม่มีไซต์ — สร้างไซต์ก่อน"
+      },
+      "target": {
+        "created": "เพิ่มเซิร์ฟเวอร์แล้ว",
+        "addTitle": "เพิ่มเซิร์ฟเวอร์ปลายทาง",
+        "addIntro": "ต้องรัน deploy/target/bootstrap-target.sh บนเซิร์ฟเวอร์ก่อน แล้ววาง private key (คู่กับ public key ที่ลงไว้) ที่นี่ — ระบบเข้ารหัสเก็บไว้ ไม่แสดงกลับ",
+        "add": "เพิ่มเซิร์ฟเวอร์",
+        "none": "ยังไม่มีเซิร์ฟเวอร์ปลายทาง",
+        "noneOwner": "กด “เพิ่มเซิร์ฟเวอร์” เพื่อเริ่มต้น",
+        "noneAdmin": "ให้ owner เพิ่มเซิร์ฟเวอร์ปลายทางก่อน",
+        "label": "เซิร์ฟเวอร์ปลายทาง",
+        "disabled": "ปิดใช้งาน",
+        "verified": "ยืนยัน host key แล้ว",
+        "unverified": "ยังไม่ยืนยัน",
+        "sites": "{{count}} ไซต์",
+        "test": "ทดสอบการเชื่อมต่อ",
+        "verify": "ทดสอบและยืนยัน",
+        "enable": "เปิดใช้งาน",
+        "disable": "ปิดใช้งาน",
+        "askOwnerVerify": "ให้ owner ทดสอบและยืนยันเซิร์ฟเวอร์นี้ก่อนจึงจะ Deploy ได้",
+        "advanced": "ตั้งค่าขั้นสูง (ช่วง port ของ Next.js)",
+        "fields": {
+          "name": "ชื่อเซิร์ฟเวอร์",
+          "host": "Host / IP สำหรับ SSH",
+          "port": "SSH port",
+          "user": "SSH user",
+          "publicIp": "Public IP (สำหรับสร้าง DNS)",
+          "key": "SSH private key",
+          "rangeStart": "port เริ่มต้น",
+          "rangeEnd": "port สิ้นสุด"
+        },
+        "hints": {
+          "name": "a-z 0-9 และ - เท่านั้น เช่น web-1",
+          "publicIp": "ใช้สร้าง A record ใน Cloudflare — เว้นว่างได้ถ้าไม่ใช้ Cloudflare",
+          "key": "วางทั้งบล็อก -----BEGIN … PRIVATE KEY----- (ควรเป็นกุญแจที่ใช้เฉพาะ deploy)"
+        },
+        "errors": {
+          "duplicate": "มีเซิร์ฟเวอร์ชื่อนี้แล้ว",
+          "name": "ชื่อต้องเป็น a-z 0-9 และ - (ขึ้นต้นด้วยตัวอักษรหรือตัวเลข)",
+          "host": "Host ไม่ถูกต้อง",
+          "port": "port ต้องเป็นตัวเลข 1–65535",
+          "key": "ต้องเป็น private key (ไม่ใช่ public key)",
+          "range": "ช่วง port ต้องอยู่ระหว่าง 1024–65535 และค่าเริ่มต้นต้องไม่เกินค่าสิ้นสุด"
+        }
+      },
+      "verify": {
+        "title": "ทดสอบเซิร์ฟเวอร์",
+        "pinned": "ยืนยัน fingerprint แล้ว",
+        "retest": "ทดสอบอีกครั้ง",
+        "connecting": "กำลังเชื่อมต่อ…",
+        "hostKeyChanged": "host key ของเซิร์ฟเวอร์ไม่ตรงกับที่เคยยืนยันไว้ — อาจมีการสวมรอยหรือเพิ่งติดตั้งเซิร์ฟเวอร์ใหม่ ตรวจสอบก่อนรีเซ็ต",
+        "resetPin": "รีเซ็ตการยืนยัน",
+        "fingerprint": "SSH host key fingerprint",
+        "helper": "ตัวช่วย site-deploy บนเซิร์ฟเวอร์",
+        "helperOk": "พร้อมใช้งาน",
+        "helperMissing": "ไม่พบ / ใช้ไม่ได้",
+        "alreadyPinned": "fingerprint ตรงกับที่ยืนยันไว้",
+        "compare": "เทียบ fingerprint ด้านบนกับที่ได้จากเซิร์ฟเวอร์จริง (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) แล้วกดยืนยันถ้าตรงกัน",
+        "confirm": "fingerprint ตรงกัน — ยืนยัน"
+      },
+      "site": {
+        "created": "สร้างไซต์แล้ว",
+        "createTitle": "สร้างไซต์ใหม่",
+        "create": "สร้างไซต์",
+        "none": "ยังไม่มีไซต์บนเซิร์ฟเวอร์นี้",
+        "noneHint": "กด “สร้างไซต์” เพื่อกำหนดชื่อ ประเภท และโดเมน",
+        "label": "ไซต์",
+        "noDomainSet": "ยังไม่ได้ตั้งโดเมน",
+        "currentRelease": "เวอร์ชันที่ใช้งานอยู่",
+        "neverDeployed": "ยังไม่เคย Deploy",
+        "fields": {
+          "name": "ชื่อไซต์",
+          "kind": "ประเภท",
+          "domain": "โดเมน",
+          "subdomain": "Subdomain",
+          "zone": "โดเมนหลัก (Cloudflare)",
+          "port": "Port (อัตโนมัติ)"
+        },
+        "hints": {
+          "name": "a-z 0-9 และ - เท่านั้น ใช้เป็นชื่อโฟลเดอร์บนเซิร์ฟเวอร์ — เปลี่ยนภายหลังไม่ได้",
+          "domainManual": "เว้นว่างได้ — Cloudflare ยังไม่ได้ตั้งค่า ระบบจะไม่สร้าง DNS ให้ (ต้องชี้ DNS เอง)"
+        },
+        "errors": {
+          "name": "ชื่อไซต์ต้องเป็น a-z 0-9 และ - ยาวไม่เกิน 40 ตัวอักษร",
+          "label": "Subdomain ไม่ถูกต้อง (a-z 0-9 และ -)",
+          "domain": "โดเมนไม่ถูกต้อง เช่น app.example.com",
+          "noIp": "เซิร์ฟเวอร์นี้ยังไม่ได้ตั้ง Public IP จึงสร้าง DNS ให้ไม่ได้ — เลือก “ไม่ตั้งโดเมน” หรือให้ owner เพิ่ม Public IP",
+          "duplicateName": "มีไซต์ชื่อนี้บนเซิร์ฟเวอร์นี้แล้ว",
+          "duplicateDomain": "มีไซต์อื่นใช้โดเมนนี้อยู่แล้ว",
+          "dnsExists": "มี DNS record ของโดเมนนี้ใน Cloudflare ที่ชี้ไปที่อื่นอยู่ — ระบบไม่เขียนทับ ให้ตรวจที่ Cloudflare",
+          "noPort": "ไม่มี port ว่างในช่วงที่กำหนดของเซิร์ฟเวอร์นี้"
+        },
+        "zonesLoading": "กำลังโหลดรายการโดเมนจาก Cloudflare…",
+        "zonesError": "โหลดรายการโดเมนจาก Cloudflare ไม่สำเร็จ",
+        "subdomainPlaceholder": "เช่น www (เว้นว่าง = โดเมนหลัก)",
+        "noDomain": "— ไม่ตั้งโดเมน —",
+        "preview": "โดเมนที่จะใช้",
+        "dnsAuto": "ระบบจะสร้าง A record ชี้ไป {{ip}} ใน Cloudflare ให้อัตโนมัติ",
+        "portAuto": "Port จะถูกจัดสรรอัตโนมัติจากช่วง {{start}}–{{end}} ของเซิร์ฟเวอร์นี้"
+      },
+      "history": {
+        "empty": "ยังไม่มีประวัติการ Deploy",
+        "time": "เวลา",
+        "release": "เวอร์ชัน",
+        "type": "ประเภท",
+        "status": "สถานะ",
+        "size": "ไฟล์ · ขนาด",
+        "actions": "การทำงาน",
+        "active": "ใช้งานอยู่",
+        "rollback": "ย้อนกลับ",
+        "deploy": "Deploy",
+        "log": "ดู log",
+        "rollbackAction": "ย้อนกลับมาเวอร์ชันนี้",
+        "note": "ย้อนกลับได้ถึง {{count}} เวอร์ชันล่าสุดที่ยังเก็บไว้บนเซิร์ฟเวอร์",
+        "logTitle": "Log การ Deploy #{{id}}"
+      },
+      "confirm": {
+        "title": "ยืนยันการ Deploy",
+        "body": "จะ Deploy ไฟล์ {{file}} ({{size}}) ไปยังไซต์ {{site}} บนเซิร์ฟเวอร์ {{target}}",
+        "replace": "เวอร์ชันใหม่จะแทนที่เวอร์ชันที่ใช้งานอยู่ทันทีเมื่อเสร็จ (ย้อนกลับได้จากประวัติ)"
+      },
+      "rollbackConfirm": {
+        "title": "ย้อนกลับเวอร์ชัน",
+        "body": "ย้อนไซต์ {{site}} กลับไปเวอร์ชัน {{release}}? เวอร์ชันปัจจุบันจะถูกแทนที่ทันที"
+      },
+      "errors": {
+        "inProgress": "ไซต์นี้กำลัง Deploy อยู่ รอให้เสร็จก่อน",
+        "tooLarge": "ไฟล์ใหญ่เกินที่อนุญาต"
+      },
+      "drop": {
+        "aria": "พื้นที่วางไฟล์ zip สำหรับ Deploy กด Enter เพื่อเลือกไฟล์",
+        "title": "ลากไฟล์ .zip มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์",
+        "hint": "รองรับเฉพาะ .zip ขนาดไม่เกิน {{max}}",
+        "replace": "ลากไฟล์ใหม่มาวางเพื่อเปลี่ยน",
+        "errors": {
+          "one": "วางได้ครั้งละ 1 ไฟล์",
+          "notZip": "ต้องเป็นไฟล์ .zip เท่านั้น",
+          "empty": "ไฟล์ว่างเปล่า",
+          "tooLarge": "ไฟล์ใหญ่เกิน {{max}}"
+        }
+      }
     }
   },
   "dialog": {

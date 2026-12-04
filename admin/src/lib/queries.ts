@@ -9,6 +9,17 @@ import {
 import { apiFetch, getApiKey } from "./api";
 import { changeOwnPassword, fetchMe, type AdminUserDto } from "./auth";
 import type {
+  CreateSiteInput,
+  CreateTargetInput,
+  DeployConfigDto,
+  DeploymentDto,
+  DeploySiteDto,
+  DeployStatus,
+  DeployTargetDto,
+  ProbeDto,
+  ZoneDto,
+} from "./deploy";
+import type {
   AdminHealthDto,
   AgentDto,
   ApiKeyDto,
@@ -477,5 +488,118 @@ export function useResetUserPassword() {
 export function useChangeOwnPassword() {
   return useMutation({
     mutationFn: ({ current, next }: { current: string; next: string }) => changeOwnPassword(current, next),
+  });
+}
+
+// ---------- Server Deploy ----------
+
+export function useDeployConfig() {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deploy-config"],
+    queryFn: () => apiFetch<DeployConfigDto>("/v1/admin/deploy/config"),
+    enabled: hasAccess,
+    staleTime: 60_000,
+  });
+}
+
+export function useDeployTargets() {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deploy-targets"],
+    queryFn: () => apiFetch<DeployTargetDto[]>("/v1/admin/deploy/targets"),
+    enabled: hasAccess,
+  });
+}
+
+export function useCreateDeployTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateTargetInput) => apiFetch<DeployTargetDto>("/v1/admin/deploy/targets", { method: "POST", json: body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["deploy-targets"] }),
+  });
+}
+
+export function usePatchDeployTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: number; disabled?: boolean; reset_fingerprint?: true }) =>
+      apiFetch<DeployTargetDto>(`/v1/admin/deploy/targets/${id}`, { method: "PATCH", json: patch }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["deploy-targets"] }),
+  });
+}
+
+/** ทดสอบเชื่อมต่อ (และยืนยัน host key เมื่อส่ง confirm_fingerprint มาด้วย) */
+export function useTestDeployTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirm_fingerprint }: { id: number; confirm_fingerprint?: string }) =>
+      apiFetch<ProbeDto>(`/v1/admin/deploy/targets/${id}/test`, { method: "POST", json: confirm_fingerprint ? { confirm_fingerprint } : {} }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["deploy-targets"] }),
+  });
+}
+
+export function useDeployZones(enabled: boolean) {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deploy-zones"],
+    queryFn: () => apiFetch<{ configured: boolean; zones: ZoneDto[] }>("/v1/admin/deploy/cloudflare/zones"),
+    enabled: hasAccess && enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useDeploySites(targetId: number | undefined) {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deploy-sites", targetId],
+    queryFn: () => apiFetch<DeploySiteDto[]>(`/v1/admin/deploy/sites?target_id=${targetId}`),
+    enabled: hasAccess && targetId !== undefined,
+  });
+}
+
+export function useCreateDeploySite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateSiteInput) => apiFetch<DeploySiteDto>("/v1/admin/deploy/sites", { method: "POST", json: body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["deploy-sites"] });
+      void qc.invalidateQueries({ queryKey: ["deploy-targets"] });
+    },
+  });
+}
+
+export function useDeployments(siteId: number | undefined) {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deployments", siteId],
+    queryFn: () => apiFetch<DeploymentDto[]>(`/v1/admin/deploy/sites/${siteId}/deployments`),
+    enabled: hasAccess && siteId !== undefined,
+  });
+}
+
+/** รายละเอียด + log ของการ deploy: ถามซ้ำทุก 1.5 วินาทีระหว่างที่ยังรันอยู่ */
+export function useDeployment(id: number | undefined) {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deployment", id],
+    queryFn: () => apiFetch<DeploymentDto>(`/v1/admin/deploy/deployments/${id}`),
+    enabled: hasAccess && id !== undefined,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 1500 : false),
+  });
+}
+
+export function useRollbackSite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ siteId, release }: { siteId: number; release: string }) =>
+      apiFetch<{ deployment_id: number; release: string; status: DeployStatus }>(`/v1/admin/deploy/sites/${siteId}/rollback`, {
+        method: "POST",
+        json: { release },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["deploy-sites"] });
+      void qc.invalidateQueries({ queryKey: ["deployments"] });
+    },
   });
 }

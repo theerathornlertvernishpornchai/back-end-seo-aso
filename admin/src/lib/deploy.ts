@@ -1,0 +1,132 @@
+import { ApiError, getApiKey } from "./api";
+
+export type DeployKind = "static" | "spa" | "nextjs";
+export type DeployStatus = "running" | "succeeded" | "failed";
+
+export interface DeployConfigDto {
+  secret_key_configured: boolean;
+  cloudflare_configured: boolean;
+  max_upload_bytes: number;
+  max_unpacked_bytes: number;
+}
+
+export interface ZoneDto {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface DeployTargetDto {
+  id: number;
+  name: string;
+  host: string;
+  ssh_port: number;
+  ssh_user: string;
+  public_ip: string | null;
+  host_fingerprint: string | null;
+  verified: boolean;
+  port_range: { start: number; end: number };
+  disabled: boolean;
+  sites_count: number;
+  created_at: string;
+}
+
+export interface DeploymentDto {
+  id: number;
+  site_id: number;
+  release: string;
+  status: DeployStatus;
+  /** "deploy" หรือ "rollback" */
+  kind: string;
+  size_bytes: number;
+  file_count: number;
+  created_at: string;
+  finished_at: string | null;
+  actor_admin_id: number | null;
+  log?: string;
+}
+
+export interface DeploySiteDto {
+  id: number;
+  target_id: number;
+  target_name: string;
+  name: string;
+  kind: DeployKind;
+  domain: string | null;
+  url: string | null;
+  port: number | null;
+  current_release: string | null;
+  last_deployment: DeploymentDto | null;
+  created_at: string;
+}
+
+export interface ProbeDto {
+  fingerprint: string;
+  helper_ok: boolean;
+  helper_output: string;
+  pinned: boolean;
+}
+
+export interface CreateTargetInput {
+  name: string;
+  host: string;
+  ssh_port: number;
+  ssh_user: string;
+  public_ip?: string;
+  ssh_private_key: string;
+  port_range_start: number;
+  port_range_end: number;
+}
+
+export interface CreateSiteInput {
+  target_id: number;
+  name: string;
+  kind: DeployKind;
+  domain?: string;
+  zone_id?: string;
+}
+
+/** release id (YYYYMMDDHHmmss, UTC) → เวลาอ่านง่าย */
+export function releaseToDate(release: string): Date | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(release);
+  if (!m) return null;
+  return new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!));
+}
+
+/**
+ * ส่งไฟล์ zip เป็น body ตรงๆ (ไม่ใช้ multipart) พร้อมรายงานความคืบหน้า
+ * ใช้ XMLHttpRequest เพราะ fetch ไม่มี upload progress; cookie ของ session ถูกส่งอัตโนมัติ (same-origin)
+ */
+export function uploadDeployZip(
+  siteId: number,
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<{ deployment_id: number; release: string; status: DeployStatus }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/v1/admin/deploy/sites/${siteId}/deployments`);
+    xhr.setRequestHeader("Content-Type", "application/zip");
+    xhr.setRequestHeader("Accept", "application/json");
+    const key = getApiKey();
+    if (key) xhr.setRequestHeader("X-API-Key", key);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100)));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network_error", "เชื่อมต่อ API ไม่ได้"));
+    xhr.onload = () => {
+      let data: { error?: string; message?: string; details?: unknown; deployment_id?: number; release?: string; status?: DeployStatus } = {};
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+      } catch {
+        /* ใช้ค่าเริ่มต้นด้านล่าง */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data.deployment_id) {
+        resolve({ deployment_id: data.deployment_id, release: data.release ?? "", status: data.status ?? "running" });
+        return;
+      }
+      reject(new ApiError(xhr.status, data.error ?? "http_error", data.message ?? "เกิดข้อผิดพลาด", data.details, xhr.getResponseHeader("x-request-id")));
+    };
+    xhr.send(file);
+  });
+}
