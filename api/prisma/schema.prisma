@@ -67,10 +67,10 @@ model Admin {
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
 
-  apiKeys       ApiKey[]
-  sessions      AdminSession[]
-  auditLogs     AuditLog[]
-  approvedStories Story[]      @relation("StoryApprovedByAdmin")
+  apiKeys         ApiKey[]
+  sessions        AdminSession[]
+  auditLogs       AuditLog[]
+  approvedStories Story[]        @relation("StoryApprovedByAdmin")
 }
 
 /// session ของการ login ด้วยอีเมล/รหัสผ่าน — เก็บเฉพาะ SHA-256 ของ token ใน cookie
@@ -111,11 +111,11 @@ model ApiKey {
   revokedAt  DateTime?
   lastUsedAt DateTime?
 
-  agent    Agent?    @relation(fields: [agentId], references: [id])
-  consumer Consumer? @relation(fields: [consumerId], references: [id])
-  admin    Admin?    @relation(fields: [adminId], references: [id])
+  agent    Agent?     @relation(fields: [agentId], references: [id])
+  consumer Consumer?  @relation(fields: [consumerId], references: [id])
+  admin    Admin?     @relation(fields: [adminId], references: [id])
   audits   AuditLog[]
-  approved Story[]   @relation("StoryApprovedBy")
+  approved Story[]    @relation("StoryApprovedBy")
 }
 
 model ConsumerCategory {
@@ -129,24 +129,24 @@ model ConsumerCategory {
 }
 
 model RawItem {
-  id                Int      @id @default(autoincrement())
+  id                Int       @id @default(autoincrement())
   agentId           Int
-  externalId        String   @db.VarChar(191)
-  sourceName        String   @db.VarChar(191)
-  sourceUrl         String   @db.Text
-  normalizedUrl     String   @db.Text
-  normalizedUrlHash String   @db.Char(64)
-  title             String   @db.VarChar(512)
-  body              String   @db.Text
-  summary           String?  @db.Text
-  contentHash       String   @db.Char(64)
+  externalId        String    @db.VarChar(191)
+  sourceName        String    @db.VarChar(191)
+  sourceUrl         String    @db.Text
+  normalizedUrl     String    @db.Text
+  normalizedUrlHash String    @db.Char(64)
+  title             String    @db.VarChar(512)
+  body              String    @db.Text
+  summary           String?   @db.Text
+  contentHash       String    @db.Char(64)
   publishedAt       DateTime?
   categoryId        Int?
   tags              Json
-  language          String   @db.VarChar(16)
+  language          String    @db.VarChar(16)
   imageUrls         Json
   storyId           Int?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
 
   agent    Agent     @relation(fields: [agentId], references: [id])
   category Category? @relation(fields: [categoryId], references: [id])
@@ -175,13 +175,13 @@ model Story {
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
 
-  category     Category?         @relation(fields: [categoryId], references: [id])
-  approvedBy   ApiKey?           @relation("StoryApprovedBy", fields: [approvedByKeyId], references: [id])
-  approvedByAdmin Admin?         @relation("StoryApprovedByAdmin", fields: [approvedByAdminId], references: [id])
-  rawItems     RawItem[]
-  sources      StorySource[]
-  images       Image[]
-  deliveries   WebhookDelivery[]
+  category        Category?         @relation(fields: [categoryId], references: [id])
+  approvedBy      ApiKey?           @relation("StoryApprovedBy", fields: [approvedByKeyId], references: [id])
+  approvedByAdmin Admin?            @relation("StoryApprovedByAdmin", fields: [approvedByAdminId], references: [id])
+  rawItems        RawItem[]
+  sources         StorySource[]
+  images          Image[]
+  deliveries      WebhookDelivery[]
 
   @@index([status, publishedAt])
   @@index([contentHash])
@@ -204,15 +204,15 @@ model StorySource {
 }
 
 model Image {
-  id           Int      @id @default(autoincrement())
-  storyId      Int
-  storageKey   String   @db.VarChar(255)
-  sourceUrl    String   @db.Text
-  mime         String   @db.VarChar(64)
-  bytes        Int
-  width        Int
-  height       Int
-  createdAt    DateTime @default(now())
+  id         Int      @id @default(autoincrement())
+  storyId    Int
+  storageKey String   @db.VarChar(255)
+  sourceUrl  String   @db.Text
+  mime       String   @db.VarChar(64)
+  bytes      Int
+  width      Int
+  height     Int
+  createdAt  DateTime @default(now())
 
   story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
@@ -254,7 +254,7 @@ model WebhookDelivery {
 }
 
 model AuditLog {
-  id         Int      @id @default(autoincrement())
+  id           Int      @id @default(autoincrement())
   actorKeyId   Int?
   actorAdminId Int?
   action       String   @db.VarChar(64)
@@ -268,4 +268,80 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([createdAt])
+}
+
+// ---------- Server Deploy ----------
+
+enum DeployKind {
+  static
+  spa
+  nextjs
+}
+
+enum DeployStatus {
+  running
+  succeeded
+  failed
+}
+
+/// เซิร์ฟเวอร์ปลายทางที่ deploy เว็บหน้าบ้านขึ้นไป (เข้าด้วย SSH key ของ user deploy ที่เข้ารหัสเก็บไว้)
+model DeployTarget {
+  id              Int       @id @default(autoincrement())
+  name            String    @unique @db.VarChar(64)
+  host            String    @db.VarChar(255)
+  sshPort         Int       @default(22)
+  sshUser         String    @default("deploy") @db.VarChar(32)
+  /// IP ที่ใช้สร้าง DNS A record บน Cloudflare
+  publicIp        String?   @db.VarChar(64)
+  /// private key เข้ารหัส AES-256-GCM (ไม่เก็บ plaintext)
+  sshKeyEnc       String    @db.Text
+  /// fingerprint ของ host key ที่ owner ยืนยันแล้ว (SHA256:...) ว่าง = ยังไม่ยืนยัน ห้าม deploy
+  hostFingerprint String?   @db.VarChar(128)
+  portRangeStart  Int       @default(4000)
+  portRangeEnd    Int       @default(4999)
+  disabledAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  sites DeploySite[]
+}
+
+model DeploySite {
+  id               Int        @id @default(autoincrement())
+  targetId         Int
+  name             String     @db.VarChar(48)
+  kind             DeployKind
+  domain           String?    @unique @db.VarChar(253)
+  port             Int?
+  zoneId           String?    @db.VarChar(64)
+  dnsRecordId      String?    @db.VarChar(64)
+  currentRelease   String?    @db.VarChar(32)
+  createdByAdminId Int?
+  createdByKeyId   Int?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  target      DeployTarget @relation(fields: [targetId], references: [id])
+  deployments Deployment[]
+
+  @@unique([targetId, name])
+  @@unique([targetId, port])
+}
+
+model Deployment {
+  id           Int          @id @default(autoincrement())
+  siteId       Int
+  release      String       @db.VarChar(32)
+  status       DeployStatus @default(running)
+  kind         String       @default("deploy") @db.VarChar(16)
+  sizeBytes    Int          @default(0)
+  fileCount    Int          @default(0)
+  log          String       @db.Text
+  actorKeyId   Int?
+  actorAdminId Int?
+  createdAt    DateTime     @default(now())
+  finishedAt   DateTime?
+
+  site DeploySite @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, createdAt])
 }

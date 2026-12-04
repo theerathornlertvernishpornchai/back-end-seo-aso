@@ -8,6 +8,7 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { registerAdminReadRoutes } from "./routes/admin-read.js";
 import { registerAdminUserRoutes } from "./routes/admin-users.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerDeployRoutes } from "./routes/deploy.js";
 import { prisma } from "./db.js";
 
 export interface AppDeps {
@@ -62,6 +63,7 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
   registerAdminReadRoutes(app, { env });
   registerAuthRoutes(app, { env });
   registerAdminUserRoutes(app);
+  registerDeployRoutes(app, { env });
 
   return app;
 }
