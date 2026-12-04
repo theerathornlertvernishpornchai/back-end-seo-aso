@@ -12,12 +12,15 @@ export function RevealDialog({
   value,
   warning,
   meta,
+  extra,
   onClose,
 }: {
   title: ReactNode;
   value: string;
   warning: ReactNode;
   meta?: ReactNode;
+  /** ส่วนเสริมใต้คำเตือน (เช่น ปุ่มดาวน์โหลดคู่มือ) */
+  extra?: ReactNode;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -67,6 +70,7 @@ export function RevealDialog({
         <p className={cx("rounded-md border border-warning/40 bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-sm text-warning")}>
           {warning}
         </p>
+        {extra}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
