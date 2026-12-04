@@ -65,7 +65,7 @@ HEALTH_URL="http://127.0.0.1:$PORT/health"
 [[ "$WORKDIR" == "$API_DIR" ]] || die "WorkingDirectory ของ service คือ '$WORKDIR' ไม่ใช่ $API_DIR จึงไม่ปลอดภัยที่จะย้ายอัตโนมัติ"
 [[ "$(grep -c '^WorkingDirectory=' "$UNIT_PATH" || true)" -eq 1 ]] || die "unit file ต้องมี WorkingDirectory= บรรทัดเดียว ตรวจด้วยมือ"
 
-mapfile -t NGINX_FILES < <(grep -rl --include='*' -F "$ADMIN_DIST" /etc/nginx 2>/dev/null || true)
+mapfile -t NGINX_FILES < <(grep -rlF "$ADMIN_DIST" /etc/nginx/sites-enabled /etc/nginx/sites-available /etc/nginx/conf.d 2>/dev/null | grep -v '\.bak' || true)
 [[ ${#NGINX_FILES[@]} -gt 0 ]] || die "ไม่พบ config nginx ที่อ้าง $ADMIN_DIST"
 
 log "แผนการย้าย (sha=$SHA)"

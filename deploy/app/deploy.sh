@@ -40,7 +40,7 @@ APP_ROOT="${APP_ROOT:-/var/www/news-intake}"
 SERVICE="${SERVICE:-news-intake}"
 NODE_BIN_DIR="${NODE_BIN_DIR:-/opt/node20/bin}"
 KEEP_RELEASES="${KEEP_RELEASES:-5}"
-APP_USER="${APP_USER:-}"
+APP_USER="${APP_USER:-www-data}"
 
 export PATH="$NODE_BIN_DIR:$PATH"
 

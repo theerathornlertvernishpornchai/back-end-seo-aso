@@ -74,6 +74,7 @@ jobs:
       SHA: ${{ github.sha }}
       SEO2_HOST: ${{ secrets.SEO2_HOST }}
       SEO2_USER: ${{ secrets.SEO2_USER }}
+      SEO2_PORT: ${{ secrets.SEO2_PORT }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -95,12 +96,12 @@ jobs:
       - name: ส่ง bundle ไปยัง server
         run: |
           set -euo pipefail
-          scp -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+          scp -P "${SEO2_PORT}" -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
             "bundle/news-intake-${SHA}.tar.gz" \
             "${SEO2_USER}@${SEO2_HOST}:/tmp/news-intake-${SHA}.tar.gz"
 
       - name: รัน deploy บน server
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${SEO2_USER}@${SEO2_HOST}" \
+          ssh -p "${SEO2_PORT}" -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${SEO2_USER}@${SEO2_HOST}" \
             "sudo -n /usr/local/bin/news-intake-deploy ${SHA} /tmp/news-intake-${SHA}.tar.gz; rc=\$?; rm -f /tmp/news-intake-${SHA}.tar.gz; exit \$rc"
