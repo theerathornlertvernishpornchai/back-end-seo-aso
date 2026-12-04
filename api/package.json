@@ -17,6 +17,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "key:create": "tsx scripts/create-key.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {

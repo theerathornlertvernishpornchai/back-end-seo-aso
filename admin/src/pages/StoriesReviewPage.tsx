@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExternalLink, Globe, ImageOff } from "lucide-react";
@@ -15,7 +15,7 @@ import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
 import {
   useCategories,
-  useHasApiKey,
+  useHasAccess,
   useStories,
   useStory,
   useStoryTransition,
@@ -33,7 +33,7 @@ const AUTOSAVE_MS = 1500;
  */
 export function StoriesReviewPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params, setParams] = useSearchParams();
   const queue: Queue = params.get("queue") === "approved" ? "approved" : "draft";
   const idParam = Number(params.get("id"));

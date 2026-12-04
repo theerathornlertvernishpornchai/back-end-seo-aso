@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiFetch, getApiKey } from "./api";
+import { changeOwnPassword, fetchMe, type AdminUserDto } from "./auth";
 import type {
   AdminHealthDto,
   AgentDto,
@@ -54,10 +55,27 @@ export function useHasApiKey(): boolean {
   );
 }
 
+/** ผู้ใช้ปัจจุบัน (session หรือ API key) — null = ยังไม่ได้ login */
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** มีสิทธิ์เข้าหน้าแอดมินหรือไม่: มี API key ในแท็บ หรือ login แล้ว */
+export function useHasAccess(): boolean {
+  const hasKey = useHasAccess();
+  const me = useMe();
+  return hasKey || !!me.data;
+}
+
 // ---------- หมวด ----------
 
 export function useCategories() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["categories"],
     queryFn: () => apiFetch<CategoryDto[]>("/v1/admin/categories"),
@@ -94,7 +112,7 @@ export function useDeleteCategory() {
 // ---------- บอท (agents) ----------
 
 export function useAgents() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["agents"],
     queryFn: () => apiFetch<AgentDto[]>("/v1/admin/agents"),
@@ -117,7 +135,7 @@ export function useCreateAgent() {
 // ---------- consumer ----------
 
 export function useConsumers() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["consumers"],
     queryFn: () => apiFetch<ConsumerDto[]>("/v1/admin/consumers"),
@@ -149,7 +167,7 @@ export function useSetConsumerCategories() {
 // ---------- API key ----------
 
 export function useApiKeys(status: "active" | "revoked" | "all") {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["api-keys", status],
     queryFn: () => apiFetch<ApiKeyDto[]>(`/v1/admin/api-keys?status=${status}&limit=200`),
@@ -184,7 +202,7 @@ export function useRevokeApiKey() {
 // ---------- webhook subscriptions ----------
 
 export function useSubscriptions() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["subscriptions"],
     queryFn: () => apiFetch<SubscriptionDto[]>("/v1/admin/webhook-subscriptions?limit=200"),
@@ -204,7 +222,7 @@ export function useCreateSubscription() {
 // ---------- ข่าว ----------
 
 export function useStories(status?: StoryStatus, limit = 50) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const qs = new URLSearchParams({ limit: String(limit) });
   if (status) qs.set("status", status);
   return useQuery({
@@ -216,7 +234,7 @@ export function useStories(status?: StoryStatus, limit = 50) {
 }
 
 export function useStory(id: number | null) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["story", id],
     queryFn: () => apiFetch<StoryDetailDto>(`/v1/admin/stories/${id}`),
@@ -287,7 +305,7 @@ function withParams(path: string, params: Record<string, string | number | undef
 }
 
 export function useRawItems(filters: RawItemFilters) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useInfiniteQuery({
     queryKey: ["raw-items", filters],
     enabled: hasKey,
@@ -299,7 +317,7 @@ export function useRawItems(filters: RawItemFilters) {
 }
 
 export function useRawItem(id: number | null) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["raw-item", id],
     enabled: hasKey && id !== null,
@@ -308,7 +326,7 @@ export function useRawItem(id: number | null) {
 }
 
 export function useImages() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useInfiniteQuery({
     queryKey: ["images"],
     enabled: hasKey,
@@ -326,7 +344,7 @@ export interface AuditFilters {
 }
 
 export function useAuditLogs(filters: AuditFilters) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useInfiniteQuery({
     queryKey: ["audit-logs", filters],
     enabled: hasKey,
@@ -340,7 +358,7 @@ export function useAuditLogs(filters: AuditFilters) {
 // ---------- ส่งข่าว (deliveries) ----------
 
 export function useDeliveries(status?: DeliveryStatus, limit = 50) {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const qs = new URLSearchParams({ limit: String(limit) });
   if (status) qs.set("status", status);
   return useQuery({
@@ -368,7 +386,7 @@ export function useRetryDelivery() {
 
 /** badge ของ sidebar และ topbar — จาก GET /v1/admin/nav-counts */
 export function useNavCounts() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["nav-counts"],
     enabled: hasKey,
@@ -379,7 +397,7 @@ export function useNavCounts() {
 }
 
 export function useDashboard(range: "today" | "7d") {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["dashboard", range],
     enabled: hasKey,
@@ -391,7 +409,7 @@ export function useDashboard(range: "today" | "7d") {
 
 /** สุขภาพระบบฉบับเต็ม (ต้องมี API key) — 503 หมายถึง DB ใช้ไม่ได้ */
 export function useAdminHealth() {
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   return useQuery({
     queryKey: ["admin-health"],
     enabled: hasKey,
@@ -416,5 +434,48 @@ export function useHealth() {
       if (res.ok && body?.status === "ok") return { status: "ok", db: body.db ?? "ok" };
       return { status: "down", db: body?.db ?? "unknown" };
     },
+  });
+}
+// ---------- ผู้ใช้แอดมิน (สเปก §4.3: owner แก้ได้, admin ดูอย่างเดียว) ----------
+
+export function useUsers() {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["users"],
+    queryFn: () => apiFetch<AdminUserDto[]>("/v1/admin/users"),
+    enabled: hasAccess,
+  });
+}
+
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; email: string; role: AdminUserDto["role"]; password: string }) =>
+      apiFetch<AdminUserDto>("/v1/admin/users", { method: "POST", json: body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useUpdateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: number; name?: string; role?: AdminUserDto["role"]; disabled?: boolean }) =>
+      apiFetch<AdminUserDto>(`/v1/admin/users/${id}`, { method: "PATCH", json: patch }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useResetUserPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, password }: { id: number; password: string }) =>
+      apiFetch<void>(`/v1/admin/users/${id}/reset-password`, { method: "POST", json: { password } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useChangeOwnPassword() {
+  return useMutation({
+    mutationFn: ({ current, next }: { current: string; next: string }) => changeOwnPassword(current, next),
   });
 }

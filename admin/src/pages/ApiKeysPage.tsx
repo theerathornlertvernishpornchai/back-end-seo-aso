@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { Ban } from "lucide-react";
@@ -13,7 +13,7 @@ import { Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton } from 
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useAgents, useApiKeys, useConsumers, useCreateApiKey, useHasApiKey, useRevokeApiKey } from "../lib/queries";
+import { useAgents, useApiKeys, useConsumers, useCreateApiKey, useHasAccess, useRevokeApiKey } from "../lib/queries";
 import type { ApiKeyDto, CreatedApiKeyDto } from "../lib/types";
 
 type KeyFilter = "active" | "revoked" | "all";
@@ -25,7 +25,7 @@ const FILTERS: KeyFilter[] = ["active", "revoked"];
  */
 export function ApiKeysPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const role = useCurrentRole();
   const canManage = can(role, "api_key.manage");
   const [params] = useSearchParams();

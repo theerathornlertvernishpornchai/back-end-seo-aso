@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bell, KeyRound, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bell, KeyRound, LogOut, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
 import { cx } from "../ui";
 import { NAV, canSeeNavItem, type NavItem } from "../../lib/admin/nav";
 import { useCurrentRole } from "../../lib/admin/role";
-import { useHasApiKey, useHealth, useNavCounts } from "../../lib/queries";
-import { setApiKey } from "../../lib/api";
+import { useHasApiKey, useHealth, useMe, useNavCounts } from "../../lib/queries";
+import { logout } from "../../lib/auth";
 import { ApiKeyDialog, useApiKeyDialogEvent } from "./ApiKeyDialog";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
 
 interface TopbarProps {
   onOpenMenu: () => void;
@@ -210,10 +212,28 @@ function ThemeToggle() {
 
 function UserMenu() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [keyDialog, setKeyDialog] = useState(false);
+  const [passwordDialog, setPasswordDialog] = useState(false);
   const hasKey = useHasApiKey();
+  const me = useMe();
+  const user = me.data ?? null;
   useApiKeyDialogEvent(() => setKeyDialog(true));
+
+  const signOut = async () => {
+    setOpen(false);
+    try {
+      await logout();
+    } catch {
+      // ออกจากระบบฝั่งเบราว์เซอร์ต่อได้แม้เรียก API ไม่สำเร็จ (cookie หมดอายุเองภายใน 12 ชม.)
+    }
+    qc.clear();
+    qc.setQueryData(["me"], null);
+    navigate("/admin/login", { replace: true });
+  };
+
   return (
     <div className="relative">
       <button
@@ -229,13 +249,29 @@ function UserMenu() {
       {open && (
         <div role="menu" className="absolute right-0 top-11 z-50 w-64 rounded-lg border border-border bg-surface p-2 shadow-pop">
           <div className="px-3 py-2">
-            <p className="text-sm font-medium">{t("app.name")}</p>
-            <span className="mt-1 inline-block rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{t("topbar.user.role")}</span>
+            <p className="text-sm font-medium">{user?.name ?? t("app.name")}</p>
+            {user?.email && <p className="text-xs text-muted">{user.email}</p>}
+            <span className="mt-1 inline-block rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">
+              {user?.role ? t(`auth.roles.${user.role}`) : t("topbar.user.role")}
+            </span>
             <p className={cx("mt-2 flex items-center gap-1.5 text-xs", hasKey ? "text-success" : "text-warning")}>
               <KeyRound className="size-3.5" aria-hidden />
               {hasKey ? t("topbar.apiKeySet") : t("topbar.apiKeyNotSet")}
             </p>
           </div>
+          {user?.via === "session" && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                setPasswordDialog(true);
+              }}
+              className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-surface-2"
+            >
+              {t("auth.changePassword.menu")}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -247,22 +283,21 @@ function UserMenu() {
           >
             {t("topbar.user.apiKey")}
           </button>
-          {hasKey && (
+          {(user || hasKey) && (
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
-                setApiKey(null);
-                setOpen(false);
-              }}
-              className="w-full rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-surface-2"
+              onClick={() => void signOut()}
+              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-surface-2"
             >
+              <LogOut className="size-4" aria-hidden />
               {t("topbar.user.signOut")}
             </button>
           )}
         </div>
       )}
       <ApiKeyDialog open={keyDialog} onClose={() => setKeyDialog(false)} />
+      {passwordDialog && <ChangePasswordDialog onClose={() => setPasswordDialog(false)} />}
     </div>
   );
 }

@@ -1,10 +1,10 @@
-import { useTranslation } from "react-i18next";
+﻿import { useTranslation } from "react-i18next";
 import { PageHeader } from "../components/admin/PageHeader";
 import { ThaiTime } from "../components/admin/status";
 import { EmptyState, NeedApiKey } from "../components/admin/states";
 import { Badge, Card, Skeleton, cx } from "../components/ui";
 import { formatBytes } from "../lib/format";
-import { useAdminHealth, useHasApiKey, useHealth } from "../lib/queries";
+import { useAdminHealth, useHasAccess, useHealth } from "../lib/queries";
 
 /**
  * สุขภาพระบบ (สเปก §6.4) — ถ้ามี API key จะแสดงตัวชี้วัดจาก GET /v1/admin/health (backend คิด status เอง)
@@ -12,7 +12,7 @@ import { useAdminHealth, useHasApiKey, useHealth } from "../lib/queries";
  */
 export function HealthPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const publicHealth = useHealth();
   const admin = useAdminHealth();
 
