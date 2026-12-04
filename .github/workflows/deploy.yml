@@ -53,7 +53,12 @@ jobs:
           cp -r api/dist api/prisma api/package.json api/package-lock.json "$STAGE/api/"
           cp -r admin/dist "$STAGE/admin/"
           tar -czf "bundle/news-intake-${GITHUB_SHA}.tar.gz" -C "$STAGE" .
-          tar -tzf "bundle/news-intake-${GITHUB_SHA}.tar.gz" | head -n 20
+          # เขียนรายการไฟล์ลงไฟล์ก่อนค่อยตรวจ (ห้ามต่อ pipe เข้า head เพราะ pipefail ทำให้ tar ล้มด้วย SIGPIPE)
+          tar -tzf "bundle/news-intake-${GITHUB_SHA}.tar.gz" > "$RUNNER_TEMP/bundle-list.txt"
+          head -n 20 "$RUNNER_TEMP/bundle-list.txt"
+          for f in ./api/dist/src/index.js ./admin/dist/index.html ./api/package-lock.json ./api/prisma/schema.prisma; do
+            grep -qxF "$f" "$RUNNER_TEMP/bundle-list.txt" || { echo "bundle ขาดไฟล์ $f"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         with:
