@@ -96,6 +96,7 @@ model Category {
   consumers     ConsumerCategory[]
   rawItems      RawItem[]
   stories       Story[]
+  games         Game[]
   subscriptions WebhookSubscription[]
 }
 
@@ -268,6 +269,56 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([createdAt])
+}
+
+// ---------- Games ----------
+
+enum GameStatus {
+  draft
+  published
+}
+
+/// เกมเว็บ (zip ที่ build แล้ว) — consumer ดึงรายการ/ไฟล์ผ่าน /v1/games ตามหมวดที่ตัวเองอ่านได้ เหมือนข่าว
+model Game {
+  id              Int        @id @default(autoincrement())
+  slug            String     @unique @db.VarChar(64)
+  title           String     @db.VarChar(191)
+  description     String?    @db.Text
+  categoryId      Int
+  tags            Json
+  status          GameStatus @default(draft)
+  /// เวอร์ชันที่ consumer ได้รับ (อ้างถึง GameVersion.id โดยไม่ผูก FK เพื่อเลี่ยงวงวน); ต้องตั้งก่อนเผยแพร่
+  activeVersionId Int?
+  publishedAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  category Category      @relation(fields: [categoryId], references: [id])
+  versions GameVersion[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model GameVersion {
+  id               Int      @id @default(autoincrement())
+  gameId           Int
+  version          Int
+  /// SHA-256 ของไฟล์ zip ที่เก็บไว้ (ชื่อไฟล์ = <sha256>.zip)
+  sha256           String   @db.Char(64)
+  bytes            Int
+  fileCount        Int
+  unpackedBytes    Int
+  /// โฟลเดอร์ห่อชั้นนอกใน zip (เช่น "dist/") ว่าง = index.html อยู่ที่ root ของ zip
+  rootPrefix       String   @default("") @db.VarChar(255)
+  notes            String?  @db.VarChar(500)
+  createdByAdminId Int?
+  createdByKeyId   Int?
+  createdAt        DateTime @default(now())
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, version])
 }
 
 // ---------- Server Deploy ----------

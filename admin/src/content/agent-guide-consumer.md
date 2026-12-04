@@ -97,6 +97,40 @@ curl -i "{{BASE_URL}}/v1/feed?limit=1" -H "X-API-Key: $NEWS_INTAKE_API_KEY"
 - `200` = ใช้งานได้ (ถ้า `items` ว่างแปลว่ายังไม่มีข่าวเผยแพร่ในหมวดที่อ่านได้)
 - `401` = key ไม่ถูกต้อง
 
+## ภาคผนวก: ดึงเกม (Games)
+
+ระบบเก็บเกมเว็บที่ build แล้ว (zip) และให้ดึงด้วย key เดิม เห็นเฉพาะเกมที่ **เผยแพร่แล้ว** ในหมวดที่ key นี้อ่านได้ (หมวดเดียวกับข่าว) เว็บปลายทางดาวน์โหลด zip ไปแตกและโฮสต์เองแล้วเปิดเล่นผ่าน `index.html`
+
+| endpoint | หน้าที่ |
+| --- | --- |
+| `GET /v1/games?category=&limit=` | รายการเกม (`limit` 1–100, ค่าเริ่มต้น 50) |
+| `GET /v1/games/:slug` | รายละเอียดเกมเดียว |
+| `GET /v1/games/:slug/bundle` | ดาวน์โหลด zip ของเวอร์ชันที่ผู้ดูแลเลือกไว้ |
+
+```bash
+curl "{{BASE_URL}}/v1/games" -H "X-API-Key: $NEWS_INTAKE_API_KEY"
+curl -o game.zip "{{BASE_URL}}/v1/games/chicken-market-run/bundle" -H "X-API-Key: $NEWS_INTAKE_API_KEY"
+```
+
+ตัวอย่างรายการใน `items`
+```json
+{
+  "slug": "chicken-market-run",
+  "title": "ไก่ข้ามถนนหน้าตลาด",
+  "description": null,
+  "category": { "code": "games", "name": "เกม" },
+  "tags": ["arcade"],
+  "version": { "version": 2, "sha256": "<hex>", "bytes": 5740928, "file_count": 20, "root_prefix": "", "entry": "index.html" },
+  "bundle_url": "{{BASE_URL}}/v1/games/chicken-market-run/bundle"
+}
+```
+
+- `bundle_url` ต้องส่ง `X-API-Key` เหมือน endpoint อื่น (ห้ามใส่ key ในโค้ดฝั่งเบราว์เซอร์ ให้ดาวน์โหลดจากเซิร์ฟเวอร์ของคุณ)
+- ตรวจไฟล์ได้จาก header `x-content-sha256` หรือ `version.sha256` เทียบกับ SHA-256 ของ zip ที่ได้
+- ถ้า `root_prefix` ไม่ว่าง (เช่น `dist/`) แปลว่า `index.html` อยู่ในโฟลเดอร์นั้นใน zip
+- รองรับ `ETag` / `If-None-Match` (ได้ `304` ถ้าเวอร์ชันไม่เปลี่ยน) จึงเช็ก `sha256` เพื่ออัปเดตเฉพาะเมื่อมีเวอร์ชันใหม่
+- ได้ `404` เสมอถ้าไม่มีเกม ยังไม่เผยแพร่ หรือหมวดนั้นอ่านไม่ได้
+
 ## ภาคผนวก: รับข่าวแบบ push (Webhook)
 
 ถ้าไม่อยากดึงเอง ผู้ดูแล (owner/admin) สามารถตั้ง webhook ให้ระบบส่งข่าวมายัง URL ของคุณเมื่อมีข่าวเผยแพร่ (ตั้งค่าที่หน้า Webhooks ไม่ใช่ที่ agent)

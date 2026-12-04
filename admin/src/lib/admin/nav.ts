@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bot,
   ClipboardCheck,
+  Gamepad2,
   History,
   Image,
   Inbox,
@@ -72,6 +73,7 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "consumers", href: "/admin/consumers", icon: PlugZap },
       { key: "webhooks", href: "/admin/webhooks", icon: Webhook, badge: { key: "webhookFailures", tone: "danger" } },
+      { key: "games", href: "/admin/games", icon: Gamepad2 },
       { key: "apiDocs", href: "/admin/api-docs", icon: BookOpen },
     ],
   },
@@ -103,6 +105,7 @@ export const NAV_VISIBILITY: Record<string, Role[]> = {
   images: ["owner", "admin", "editor"],
   sources: ["owner", "admin"],
   consumers: ["owner", "admin"],
+  games: ["owner", "admin", "editor"],
   health: ["owner", "admin"],
   webhooks: ["owner", "admin", "viewer"],
   apiDocs: ["owner", "admin", "editor"],

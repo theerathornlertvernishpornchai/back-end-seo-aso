@@ -134,6 +134,8 @@ export function planArchive(entries: ArchiveEntryInfo[], kind: DeployKindName, l
 
   for (const e of entries) {
     if (e.isSymlink) throw new ArchiveError("symlink_not_allowed", `symbolic link is not allowed: ${e.name}`);
+    // tar -a / bsdtar ใส่รายการโฟลเดอร์ราก "./" มาด้วย — ไม่มีไฟล์ในนั้น ข้ามได้
+    if (e.isDirectory && /^(\.\/+)+$/.test(e.name)) continue;
     const path = normalizeArchivePath(e.name);
     if (path === null) throw new ArchiveError("unsafe_path", `unsafe path in archive: ${e.name.slice(0, 120)}`);
     if (e.isDirectory) continue;

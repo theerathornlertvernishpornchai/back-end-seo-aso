@@ -1,9 +1,7 @@
-import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Transform, type Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import type { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -12,6 +10,7 @@ import { actorOf, requireAdmin } from "../auth.js";
 import { prisma, writeAudit } from "../db.js";
 import { conflict, HttpError, notFound, unprocessable } from "../lib/errors.js";
 import { encryptSecret, parseSecretKey } from "../lib/secretbox.js";
+import { receiveToFile } from "../lib/upload.js";
 import { listZip } from "../lib/deploy/archive.js";
 import { ensureDnsRecord, findDnsRecords, listZones, type CloudflareZone } from "../lib/deploy/cloudflare.js";
 import { probeHttp, siteState, type HttpProbe } from "../lib/deploy/health.js";
@@ -171,21 +170,6 @@ function requireSecretKey(env: Env): void {
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
-}
-
-/** รับ body เป็น stream ลงไฟล์ชั่วคราว พร้อมนับไบต์จริง (ไม่เชื่อ content-length) */
-async function receiveToFile(source: Readable, dest: string, maxBytes: number): Promise<number> {
-  let total = 0;
-  const counter = new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      total += chunk.length;
-      if (total > maxBytes) cb(new HttpError(413, "payload_too_large", `upload is larger than ${maxBytes} bytes`));
-      else cb(null, chunk);
-    },
-  });
-  await pipeline(source, counter, createWriteStream(dest, { mode: 0o600 }));
-  if (total === 0) throw unprocessable("empty upload");
-  return total;
 }
 
 const ZONE_CACHE_MS = 60_000;

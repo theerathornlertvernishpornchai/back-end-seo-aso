@@ -31,7 +31,7 @@ function etagOf(payload: unknown): string {
 }
 
 /** หมวดที่ consumer อ่านได้ */
-async function allowedCategoryIds(consumerId: number): Promise<{ id: number; code: string }[]> {
+export async function allowedCategoryIds(consumerId: number): Promise<{ id: number; code: string }[]> {
   const rows = await prisma.consumerCategory.findMany({
     where: { consumerId },
     include: { category: { select: { id: true, code: true } } },

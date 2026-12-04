@@ -24,6 +24,8 @@ const MIN_ROLE: Record<string, Role> = {
   "api_key.manage": "owner",
   "user.manage": "owner",
   "settings.edit": "admin",
+  "game.edit": "editor",
+  "game.publish": "admin",
   "deploy.run": "admin",
   "deploy.target": "owner",
 };
