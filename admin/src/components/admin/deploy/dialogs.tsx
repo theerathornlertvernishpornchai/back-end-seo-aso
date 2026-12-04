@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, TriangleAlert } from "lucide-react";
-import { Badge, Button, Dialog, Field, Input, Select, Textarea } from "../../ui";
+import { Badge, Button, Dialog, Field, Input, Select } from "../../ui";
 import { useToast } from "../toast";
 import { ApiError } from "../../../lib/api";
 import type { DeleteSiteResultDto, DeployConfigDto, DeployKind, DeploySiteDto, DeployTargetDto, ProbeDto } from "../../../lib/deploy";
@@ -46,7 +46,7 @@ export function AddTargetDialog({ onClose, onCreated }: { onClose: () => void; o
   const [port, setPort] = useState("22");
   const [user, setUser] = useState("deploy");
   const [publicIp, setPublicIp] = useState("");
-  const [key, setKey] = useState("");
+  const [password, setPassword] = useState("");
   const [rangeStart, setRangeStart] = useState("4000");
   const [rangeEnd, setRangeEnd] = useState("4999");
   const [touched, setTouched] = useState(false);
@@ -59,7 +59,7 @@ export function AddTargetDialog({ onClose, onCreated }: { onClose: () => void; o
     name: !TARGET_NAME_RE.test(name.trim()),
     host: !HOST_RE.test(host.trim()),
     port: !Number.isInteger(portNum) || portNum < 1 || portNum > 65535,
-    key: !/PRIVATE KEY/.test(key) || /PUBLIC KEY/.test(key),
+    password: password.length < 12 || password.length > 256,
     range:
       !Number.isInteger(startNum) || !Number.isInteger(endNum) || startNum < 1024 || endNum > 65535 || startNum > endNum,
   };
@@ -77,7 +77,7 @@ export function AddTargetDialog({ onClose, onCreated }: { onClose: () => void; o
         ssh_port: portNum,
         ssh_user: user.trim() || "deploy",
         ...(publicIp.trim() ? { public_ip: publicIp.trim() } : {}),
-        ssh_private_key: key.trim(),
+        ssh_password: password,
         port_range_start: startNum,
         port_range_end: endNum,
       },
@@ -136,16 +136,14 @@ export function AddTargetDialog({ onClose, onCreated }: { onClose: () => void; o
             <Input id="t-ip" value={publicIp} onChange={(e) => setPublicIp(e.target.value)} autoComplete="off" />
           </Field>
         </div>
-        <Field label={t("page.deploy.target.fields.key")} htmlFor="t-key" hint={t("page.deploy.target.hints.key")} error={touched && errors.key ? t("page.deploy.target.errors.key") : undefined}>
-          <Textarea
-            id="t-key"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
+        <Field label={t("page.deploy.target.fields.password")} htmlFor="t-password" hint={t("page.deploy.target.hints.password")} error={touched && errors.password ? t("page.deploy.target.errors.password") : undefined}>
+          <Input
+            id="t-password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
             spellCheck={false}
-            autoComplete="off"
-            rows={5}
-            className="font-mono text-xs"
-            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
           />
         </Field>
         <details className="text-sm">

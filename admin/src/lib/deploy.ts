@@ -22,6 +22,7 @@ export interface DeployTargetDto {
   host: string;
   ssh_port: number;
   ssh_user: string;
+  auth_method: "password" | "key";
   public_ip: string | null;
   host_fingerprint: string | null;
   verified: boolean;
@@ -138,7 +139,7 @@ export interface CreateTargetInput {
   ssh_port: number;
   ssh_user: string;
   public_ip?: string;
-  ssh_private_key: string;
+  ssh_password: string;
   port_range_start: number;
   port_range_end: number;
 }

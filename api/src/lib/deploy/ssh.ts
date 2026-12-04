@@ -7,17 +7,19 @@ import { HttpError } from "../errors.js";
 // ssh2 เป็น CommonJS: ต้อง default import แล้วแตกตัวแปร (named import ใช้ไม่ได้ใน Node ESM)
 const { Client } = ssh2;
 
-export interface SshTargetConfig {
+/** login ด้วยรหัสผ่านหรือ private key อย่างใดอย่างหนึ่ง */
+export type SshAuth = { password: string; privateKey?: never } | { privateKey: string; password?: never };
+
+export type SshTargetConfig = {
   host: string;
   port: number;
   username: string;
-  privateKey: string;
   /**
    * fingerprint (SHA256:...) ของ host key ที่ owner ยืนยันแล้ว
    * null = โหมดทดสอบการเชื่อมต่อ: รับ key ที่เจอแล้วคืน fingerprint ให้ owner ตรวจเอง (ห้ามใช้ตอน deploy)
    */
   pinnedFingerprint: string | null;
-}
+} & SshAuth;
 
 /** รูปแบบเดียวกับ `ssh-keygen -lf` เพื่อให้ owner เทียบกับที่เซิร์ฟเวอร์ได้ */
 export function fingerprintOf(hostKey: Buffer): string {
@@ -115,7 +117,7 @@ export function openSsh(cfg: SshTargetConfig): Promise<SshSession> {
       host: cfg.host,
       port: cfg.port,
       username: cfg.username,
-      privateKey: cfg.privateKey,
+      ...(cfg.password !== undefined ? { password: cfg.password } : { privateKey: cfg.privateKey }),
       readyTimeout: 20_000,
       keepaliveInterval: 10_000,
       hostVerifier: (key: Buffer) => {

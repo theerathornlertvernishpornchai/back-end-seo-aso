@@ -6,7 +6,6 @@ import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
-import ssh2 from "ssh2";
 import { z } from "zod";
 import type { Env } from "../config.js";
 import { actorOf, requireAdmin } from "../auth.js";
@@ -37,9 +36,6 @@ import {
   SLUG_RE,
 } from "../lib/deploy/validate.js";
 
-// ssh2 เป็น CommonJS: ต้อง default import แล้วแตกตัวแปร
-const sshUtils = ssh2.utils;
-
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
@@ -60,7 +56,8 @@ const targetBody = z
     ssh_port: z.number().int().min(1).max(65535).default(22),
     ssh_user: z.string().trim().regex(/^[a-z_][a-z0-9_-]{0,31}$/, "invalid user").default("deploy"),
     public_ip: z.union([z.ipv4(), z.ipv6()]).optional(),
-    ssh_private_key: z.string().min(80).max(10_000),
+    /** รหัสผ่านของ user deploy บนเซิร์ฟเวอร์ปลายทาง (เก็บเข้ารหัส ไม่แสดงกลับ) */
+    ssh_password: z.string().min(12).max(256),
     port_range_start: z.number().int().min(1024).max(65535).default(4000),
     port_range_end: z.number().int().min(1024).max(65535).default(4999),
   })
@@ -111,6 +108,7 @@ function targetDto(t: TargetRow, sitesCount: number) {
     host: t.host,
     ssh_port: t.sshPort,
     ssh_user: t.sshUser,
+    auth_method: t.authMethod,
     public_ip: t.publicIp,
     host_fingerprint: t.hostFingerprint,
     verified: !!t.hostFingerprint,
@@ -241,15 +239,6 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     requireSecretKey(env);
     const body = parse(targetBody, request.body);
 
-    const parsedKey = sshUtils.parseKey(body.ssh_private_key);
-    const key = Array.isArray(parsedKey) ? parsedKey[0] : parsedKey;
-    if (!key || key instanceof Error) {
-      throw unprocessable(
-        key instanceof Error ? `private key cannot be used: ${key.message}` : "private key cannot be parsed",
-      );
-    }
-    if (!key.isPrivateKey()) throw unprocessable("this looks like a public key; paste the private key");
-
     const publicIp = body.public_ip ?? (/^\d{1,3}(\.\d{1,3}){3}$/.test(body.host) ? body.host : null);
     try {
       const created = await prisma.deployTarget.create({
@@ -259,7 +248,8 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
           sshPort: body.ssh_port,
           sshUser: body.ssh_user,
           publicIp,
-          sshKeyEnc: encryptSecret(body.ssh_private_key.trim() + "\n", parseSecretKey(env.DEPLOY_SECRET_KEY)),
+          sshKeyEnc: encryptSecret(body.ssh_password, parseSecretKey(env.DEPLOY_SECRET_KEY)),
+          authMethod: "password",
           portRangeStart: body.port_range_start,
           portRangeEnd: body.port_range_end,
         },

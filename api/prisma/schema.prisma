@@ -284,7 +284,7 @@ enum DeployStatus {
   failed
 }
 
-/// เซิร์ฟเวอร์ปลายทางที่ deploy เว็บหน้าบ้านขึ้นไป (เข้าด้วย SSH key ของ user deploy ที่เข้ารหัสเก็บไว้)
+/// เซิร์ฟเวอร์ปลายทางที่ deploy เว็บหน้าบ้านขึ้นไป (เข้าด้วยรหัสผ่านของ user deploy ที่เข้ารหัสเก็บไว้)
 model DeployTarget {
   id              Int       @id @default(autoincrement())
   name            String    @unique @db.VarChar(64)
@@ -293,8 +293,10 @@ model DeployTarget {
   sshUser         String    @default("deploy") @db.VarChar(32)
   /// IP ที่ใช้สร้าง DNS A record บน Cloudflare
   publicIp        String?   @db.VarChar(64)
-  /// private key เข้ารหัส AES-256-GCM (ไม่เก็บ plaintext)
+  /// ความลับสำหรับ login (รหัสผ่านของ user deploy หรือ private key เดิม) เข้ารหัส AES-256-GCM (ไม่เก็บ plaintext)
   sshKeyEnc       String    @db.Text
+  /// วิธี login: "password" (ค่าที่สร้างใหม่) หรือ "key" (แถวเก่า)
+  authMethod      String    @default("key") @db.VarChar(16)
   /// fingerprint ของ host key ที่ owner ยืนยันแล้ว (SHA256:...) ว่าง = ยังไม่ยืนยัน ห้าม deploy
   hostFingerprint String?   @db.VarChar(128)
   portRangeStart  Int       @default(4000)

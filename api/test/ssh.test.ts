@@ -15,6 +15,7 @@ import { HttpError } from "../src/lib/errors.js";
 
 const { Server, utils } = ssh2;
 const STATUS = utils.sftp.STATUS_CODE;
+const SERVER_PASSWORD = "correct-horse-battery";
 
 /** เซิร์ฟเวอร์ SSH ปลอมในเครื่อง: รับ key เดียว บันทึกคำสั่งที่ exec และเขียนไฟล์ SFTP ลงโฟลเดอร์ชั่วคราว */
 describe("ssh client against a local fake server", () => {
@@ -34,6 +35,11 @@ describe("ssh client against a local fake server", () => {
       // ไคลเอนต์ที่ปฏิเสธ host key จะตัดการเชื่อมต่อกลางทาง ฝั่ง server เห็นเป็น error ที่คาดไว้
       client.on("error", () => undefined);
       client.on("authentication", (ctx: any) => {
+        if (ctx.method === "password") {
+          if (ctx.username === "deploy" && ctx.password === SERVER_PASSWORD) ctx.accept();
+          else ctx.reject();
+          return;
+        }
         const ok =
           ctx.method === "publickey" &&
           ctx.key.algo === allowed.type &&
@@ -117,6 +123,28 @@ describe("ssh client against a local fake server", () => {
     username: "deploy",
     privateKey,
     pinnedFingerprint: pinned,
+  });
+
+  const pwCfg = (pinned: string | null, password = SERVER_PASSWORD) => ({
+    host: "127.0.0.1",
+    port,
+    username: "deploy",
+    password,
+    pinnedFingerprint: pinned,
+  });
+
+  test("password login connects when the password is correct", async () => {
+    const s = await openSsh(pwCfg(hostFingerprint));
+    try {
+      const res = await s.exec("true");
+      assert.equal(res.code, 0);
+    } finally {
+      s.close();
+    }
+  });
+
+  test("password login is rejected when the password is wrong", async () => {
+    await assert.rejects(openSsh(pwCfg(hostFingerprint, "wrong-password-value")), (err: unknown) => err instanceof HttpError && err.code === "ssh_error");
   });
 
   test("probe mode connects and reports the host fingerprint", async () => {

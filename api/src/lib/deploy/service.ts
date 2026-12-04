@@ -43,13 +43,10 @@ export function sshConfigFor(target: DeployTarget, env: Env, mode: "pinned" | "p
   if (mode === "pinned" && !target.hostFingerprint) {
     throw new HttpError(409, "host_not_verified", "confirm the server host key fingerprint before deploying");
   }
-  return {
-    host: target.host,
-    port: target.sshPort,
-    username: target.sshUser,
-    privateKey: decryptSecret(target.sshKeyEnc, key),
-    pinnedFingerprint: mode === "pinned" ? target.hostFingerprint : null,
-  };
+  const secret = decryptSecret(target.sshKeyEnc, key);
+  const pinnedFingerprint = mode === "pinned" ? target.hostFingerprint : null;
+  const base = { host: target.host, port: target.sshPort, username: target.sshUser, pinnedFingerprint };
+  return target.authMethod === "password" ? { ...base, password: secret } : { ...base, privateKey: secret };
 }
 
 export function runHelper(session: SshSession, args: string[], timeoutMs = 120_000): Promise<ExecResult> {
