@@ -64,8 +64,11 @@ jobs:
   deploy:
     name: Deploy to SEO-2
     needs: build
-    # กันการรันจาก branch อื่นที่ตั้ง workflow_dispatch ไว้ — ขึ้น production ได้เฉพาะ branch deploy
-    if: github.ref == 'refs/heads/deploy'
+    # 1) กันการรันจาก branch อื่นที่ตั้ง workflow_dispatch ไว้ — ขึ้น production ได้เฉพาะ branch deploy
+    # 2) สวิตช์ตัดการทำงาน: ต้องตั้ง repository variable DEPLOY_ENABLED=true เท่านั้นจึงจะ deploy
+    #    ตั้งหลังจากเพิ่ม secrets (SEO2_*) และตั้ง environment `production` พร้อม required reviewer แล้วเท่านั้น
+    #    ถ้ายังไม่ตั้ง งานนี้จะถูกข้ามและไม่ไปแตะ environment หรือ server
+    if: github.ref == 'refs/heads/deploy' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment:
       name: production
