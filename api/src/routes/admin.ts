@@ -5,6 +5,8 @@ import { prisma, writeAudit, type Tx } from "../db.js";
 import { requireAdmin, generateApiKey, actorOf } from "../auth.js";
 import { conflict, notFound, unprocessable } from "../lib/errors.js";
 import { assertEditable, assertTransition, storyInclude, toStoryDto } from "../lib/stories.js";
+import type { ImageStorage } from "../lib/images.js";
+import { attachImagesToStory } from "../lib/story-images.js";
 import {
   dispatchDueDeliveries,
   enqueueStoryPublished,
@@ -68,6 +70,10 @@ const storyPatchBody = z
 
 const reasonBody = z.object({ reason: z.string().trim().max(1000).optional() }).default({});
 
+const addImagesBody = z.object({
+  image_urls: z.array(z.string().url().max(2048)).min(1).max(10),
+});
+
 const storyListQuery = z.object({
   status: z.enum(["draft", "approved", "published", "rejected"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -88,7 +94,7 @@ function parseIdParam(params: unknown): number {
   return parse(idParam, params).id;
 }
 
-export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
+export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env; storage: ImageStorage }) {
   const viewer = { preHandler: requireAdmin("viewer") };
   const editor = { preHandler: requireAdmin("editor") };
   const adminOnly = { preHandler: requireAdmin("admin") };
@@ -491,6 +497,24 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       });
       return { ...dto, webhook_deliveries_enqueued: enqueued };
     });
+  });
+
+  // เพิ่มรูปให้ story ที่ยังเป็น draft (ใช้กับข่าวเดิมที่เข้ามาโดยไม่มีรูป)
+  // ไม่ดาวน์โหลดซ้ำ: URL ที่ผูกแล้วถูกข้ามก่อนดาวน์โหลด, เนื้อไฟล์ซ้ำถูกข้ามหลังดาวน์โหลด
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/images", editor, async (request) => {
+    const id = parseIdParam(request.params);
+    const body = parse(addImagesBody, request.body);
+    const result = await attachImagesToStory({
+      storyId: id,
+      urls: body.image_urls,
+      storage: deps.storage,
+      maxBytes: deps.env.IMAGE_MAX_BYTES,
+      actor: { actorKeyId: request.auth!.keyId, actorAdminId: request.auth!.adminId },
+      action: "story.add_images",
+    });
+    const dto = await prisma.story.findUnique({ where: { id }, include: storyInclude });
+    if (!dto) throw notFound("story");
+    return { ...toStoryDto(dto, base), images_added: result.images_added, images_skipped: result.images_skipped, images_failed: result.images_failed };
   });
 }
 

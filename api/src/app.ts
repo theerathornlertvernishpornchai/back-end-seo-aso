@@ -58,7 +58,7 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
 
   registerIngestRoutes(app, { env, storage });
   registerConsumerRoutes(app, { env, storage });
-  registerAdminRoutes(app, { env });
+  registerAdminRoutes(app, { env, storage });
   registerAdminReadRoutes(app, { env });
   registerAuthRoutes(app, { env });
   registerAdminUserRoutes(app);

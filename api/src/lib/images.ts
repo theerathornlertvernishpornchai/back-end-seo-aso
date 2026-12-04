@@ -78,6 +78,28 @@ export interface ImageFailure {
 }
 
 /**
+ * แยกรูปที่ดาวน์โหลดมาแล้วออกเป็นรูปที่จะผูกเข้า story กับรูปที่ซ้ำ
+ * ซ้ำ = storageKey เดิมมีอยู่แล้วใน story หรือซ้ำกันเองในชุดเดียวกัน (เนื้อไฟล์เดียวกันจากคนละ URL)
+ */
+export function splitNewImages(
+  stored: StoredImage[],
+  existingStorageKeys: Iterable<string>,
+): { fresh: StoredImage[]; duplicates: StoredImage[] } {
+  const seen = new Set(existingStorageKeys);
+  const fresh: StoredImage[] = [];
+  const duplicates: StoredImage[] = [];
+  for (const img of stored) {
+    if (seen.has(img.storageKey)) {
+      duplicates.push(img);
+    } else {
+      seen.add(img.storageKey);
+      fresh.push(img);
+    }
+  }
+  return { fresh, duplicates };
+}
+
+/**
  * ดาวน์โหลดรูป ตรวจชนิดจากเนื้อไฟล์จริง (ไม่เชื่อ header) จำกัดขนาด แล้วแปลงเป็น webp
  * คืนรายการที่สำเร็จและรายการที่ข้ามพร้อมเหตุผล
  */

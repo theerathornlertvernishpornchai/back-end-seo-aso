@@ -3,9 +3,10 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, writeAudit } from "../db.js";
 import { requireRole } from "../auth.js";
-import { conflict, forbidden, unprocessable } from "../lib/errors.js";
+import { conflict, forbidden, notFound, unprocessable } from "../lib/errors.js";
 import { fetchAndStoreImages, type ImageFailure, type ImageStorage, type StoredImage } from "../lib/images.js";
 import { canMergeBody, findMatchingStory, mergeBody } from "../lib/stories.js";
+import { attachImagesToStory } from "../lib/story-images.js";
 import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
 import type { Env } from "../config.js";
 
@@ -26,7 +27,46 @@ export const ingestSchema = z.object({
 
 export type IngestInput = z.infer<typeof ingestSchema>;
 
+export const ingestImagesSchema = z.object({
+  external_id: z.string().trim().min(1).max(191),
+  image_urls: z.array(z.string().url().max(2048)).min(1).max(10),
+});
+
 export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; storage: ImageStorage }) {
+  // เพิ่มรูปให้ข่าวที่บอทนี้ส่งมาแล้ว (ระบุด้วย external_id เดิม) ใช้กับข่าวที่ยังเป็น draft เท่านั้น
+  // จำกัดให้แตะได้เฉพาะ story ที่มี raw item ของ agent นี้ จึงไม่กระทบข่าวของบอทอื่น
+  app.post(
+    "/v1/ingest/images",
+    { preHandler: requireRole("ingest") },
+    async (request, reply) => {
+      const auth = request.auth!;
+
+      const parsed = ingestImagesSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw unprocessable(
+          "validation failed",
+          parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        );
+      }
+
+      const raw = await prisma.rawItem.findUnique({
+        where: { agentId_externalId: { agentId: auth.agentId!, externalId: parsed.data.external_id } },
+        select: { storyId: true },
+      });
+      if (!raw?.storyId) throw notFound("raw item");
+
+      const result = await attachImagesToStory({
+        storyId: raw.storyId,
+        urls: parsed.data.image_urls,
+        storage: deps.storage,
+        maxBytes: deps.env.IMAGE_MAX_BYTES,
+        actor: { actorKeyId: auth.keyId, actorAdminId: null },
+        action: "ingest.add_images",
+      });
+      return reply.code(200).send(result);
+    },
+  );
+
   app.post(
     "/v1/ingest",
     { preHandler: requireRole("ingest"), bodyLimit: 2 * 1024 * 1024 },
