@@ -4,14 +4,27 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Badge, Button, Dialog, Field, Input, Select, Textarea } from "../../ui";
 import { useToast } from "../toast";
 import { ApiError } from "../../../lib/api";
-import type { DeployConfigDto, DeployKind, DeploySiteDto, DeployTargetDto, ProbeDto } from "../../../lib/deploy";
+import type { DeleteSiteResultDto, DeployConfigDto, DeployKind, DeploySiteDto, DeployTargetDto, ProbeDto } from "../../../lib/deploy";
 import {
   useCreateDeploySite,
   useCreateDeployTarget,
+  useDeleteSite,
   useDeployZones,
+  useDomainCheck,
   usePatchDeployTarget,
+  useSiteStatus,
   useTestDeployTarget,
 } from "../../../lib/queries";
+import { SiteStateBadge } from "./health";
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return v;
+}
 
 const TARGET_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SITE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -314,12 +327,31 @@ export function CreateSiteDialog({
     domain: !cf && domain !== "" && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(domain),
     noIp: cf && !!zone && !target.public_ip,
   };
+  // ตรวจโดเมนกับระบบ (ใครใช้อยู่ / DNS ใน Cloudflare) เมื่อโดเมนครบรูปแบบและหยุดพิมพ์แล้ว
+  const domainReady = domain !== "" && (cf ? !!zone && !errors.label : !errors.domain);
+  const debouncedDomain = useDebounced(domain, 400);
+  const settled = debouncedDomain === domain;
+  const check = useDomainCheck({
+    domain: debouncedDomain,
+    zoneId: cf && zone ? zone.id : undefined,
+    targetId: target.id,
+    enabled: domainReady && settled,
+  });
+  const checking = domainReady && (!settled || check.isFetching);
+  const usedBy = domainReady && settled ? (check.data?.used_by ?? null) : null;
+  const dnsConflict = domainReady && settled && !!check.data?.dns?.conflict;
+  const usedStatus = useSiteStatus(usedBy?.id, false);
+  // ยืนยัน "แทนที่" ผูกกับไซต์ที่ถูกใช้โดเมนอยู่ตอนนี้ — ถ้าโดเมนเปลี่ยนไปเป็นของไซต์อื่น ต้องยืนยันใหม่
+  const [confirmedReplaceId, setConfirmedReplaceId] = useState<number | null>(null);
+  const replace = !!usedBy && confirmedReplaceId === usedBy.id;
+
+  const blocked = checking || dnsConflict || (!!usedBy && !replace);
   const valid = !Object.values(errors).some(Boolean);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!valid) return;
+    if (!valid || blocked) return;
     setServerError(null);
     create.mutate(
       {
@@ -328,6 +360,7 @@ export function CreateSiteDialog({
         kind,
         ...(domain ? { domain } : {}),
         ...(cf && zone ? { zone_id: zone.id } : {}),
+        ...(replace ? { replace_existing: true } : {}),
       },
       {
         onSuccess: (dto) => {
@@ -360,8 +393,14 @@ export function CreateSiteDialog({
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" type="submit" form="create-site" loading={create.isPending}>
-            {t("action.create")}
+          <Button
+            variant={replace ? "danger" : "primary"}
+            type="submit"
+            form="create-site"
+            loading={create.isPending}
+            disabled={blocked}
+          >
+            {replace ? t("page.deploy.site.replaceAndCreate") : t("action.create")}
           </Button>
         </>
       }
@@ -434,6 +473,39 @@ export function CreateSiteDialog({
           </Field>
         )}
 
+        {checking && <p className="text-xs text-muted">{t("page.deploy.site.checkingDomain")}</p>}
+
+        {dnsConflict && (
+          <p role="alert" className="rounded-md border border-danger p-3 text-sm text-danger">
+            {t("page.deploy.site.dnsConflict", {
+              records: check.data?.dns?.records.map((r) => `${r.type} ${r.content}`).join(", ") ?? "",
+            })}
+          </p>
+        )}
+
+        {usedBy && (
+          <div role="alert" className="flex flex-col gap-3 rounded-md border border-warning p-3 text-sm">
+            <p className="flex items-start gap-2 font-medium">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+              {t("page.deploy.site.domainInUse", { domain, name: usedBy.name, target: usedBy.target_name })}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-muted">{t("page.deploy.site.currentStatus")}</span>
+              <SiteStateBadge state={usedStatus.data?.state} statusCode={usedStatus.data?.http?.status_code} pending={usedStatus.isPending} />
+            </div>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-[var(--danger)]"
+                checked={replace}
+                onChange={(e) => setConfirmedReplaceId(e.target.checked ? usedBy.id : null)}
+              />
+              <span>{t("page.deploy.site.replaceConfirm", { name: usedBy.name })}</span>
+            </label>
+            <p className="text-xs text-muted">{t("page.deploy.site.replaceNote")}</p>
+          </div>
+        )}
+
         {kind === "nextjs" && (
           <p className="text-sm text-muted">
             {t("page.deploy.site.portAuto", { start: target.port_range.start, end: target.port_range.end })}
@@ -446,6 +518,151 @@ export function CreateSiteDialog({
           </p>
         )}
       </form>
+    </Dialog>
+  );
+}
+
+// ---------- ลบไซต์ (ย้อนกลับไม่ได้) ----------
+
+function warningText(t: ReturnType<typeof useTranslation>["t"], raw: string): string {
+  const code = raw.split(":")[0] ?? raw;
+  switch (code) {
+    case "server_cleanup_failed":
+      return t("page.deploy.delete.warnings.server_cleanup_failed");
+    case "server_cleanup_skipped":
+      return t("page.deploy.delete.warnings.server_cleanup_skipped");
+    case "dns_skipped_no_token":
+      return t("page.deploy.delete.warnings.dns_skipped_no_token");
+    case "dns_changed_left_as_is":
+      return t("page.deploy.delete.warnings.dns_changed_left_as_is");
+    case "dns_record_already_gone":
+      return t("page.deploy.delete.warnings.dns_record_already_gone");
+    case "dns_delete_failed":
+      return t("page.deploy.delete.warnings.dns_delete_failed");
+    default:
+      return raw;
+  }
+}
+
+export function DeleteSiteDialog({ site, onClose }: { site: DeploySiteDto; onClose: () => void }) {
+  const { t } = useTranslation();
+  const del = useDeleteSite();
+  const status = useSiteStatus(site.id, false);
+  const [typed, setTyped] = useState("");
+  const [deleteDns, setDeleteDns] = useState(site.dns_managed);
+  const [error, setError] = useState<ApiError | Error | null>(null);
+  const [result, setResult] = useState<DeleteSiteResultDto | null>(null);
+
+  const canForce = error instanceof ApiError && !!(error.details as { can_force?: boolean } | undefined)?.can_force;
+  const matches = typed.trim() === site.name;
+
+  const run = (force: boolean) => {
+    setError(null);
+    del.mutate(
+      { id: site.id, confirm: site.name, deleteDns, force },
+      {
+        onSuccess: setResult,
+        onError: (err) => setError(err instanceof Error ? err : new Error(String(err))),
+      },
+    );
+  };
+
+  if (result) {
+    return (
+      <Dialog
+        open
+        onClose={onClose}
+        title={t("page.deploy.delete.doneTitle", { name: site.name })}
+        footer={
+          <Button variant="primary" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3 text-sm">
+          <p className="flex items-center gap-2 text-success">
+            <CircleCheck className="size-4" aria-hidden />
+            {t("page.deploy.delete.done")}
+          </p>
+          {result.warnings.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-md border border-warning p-3">
+              <p className="font-medium">{t("page.deploy.delete.warningsTitle")}</p>
+              <ul className="list-disc pl-5">
+                {result.warnings.map((w) => (
+                  <li key={w}>{warningText(t, w)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      width="max-w-lg"
+      title={t("page.deploy.delete.title", { name: site.name })}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={del.isPending}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="danger" onClick={() => run(false)} disabled={!matches} loading={del.isPending}>
+            {t("page.deploy.delete.confirm")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        {site.domain && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono">{site.domain}</span>
+            <SiteStateBadge state={status.data?.state} statusCode={status.data?.http?.status_code} pending={status.isPending} />
+          </div>
+        )}
+        {status.data?.state === "online" && (
+          <p className="rounded-md bg-surface-2 px-3 py-2">{t("page.deploy.delete.liveWarning")}</p>
+        )}
+
+        <div>
+          <p className="mb-1 font-medium">{t("page.deploy.delete.willRemove")}</p>
+          <ul className="list-disc pl-5 text-muted">
+            <li>{t("page.deploy.delete.item.files", { target: site.target_name })}</li>
+            <li>{t("page.deploy.delete.item.config")}</li>
+            {site.kind === "nextjs" && <li>{t("page.deploy.delete.item.service")}</li>}
+            <li>{t("page.deploy.delete.item.history")}</li>
+          </ul>
+          <p className="mt-2 font-medium text-danger">{t("page.deploy.delete.irreversible")}</p>
+        </div>
+
+        {site.dns_managed && (
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1 size-4" checked={deleteDns} onChange={(e) => setDeleteDns(e.target.checked)} />
+            <span>{t("page.deploy.delete.dns", { domain: site.domain ?? "" })}</span>
+          </label>
+        )}
+
+        <Field label={t("page.deploy.delete.typeToConfirm", { name: site.name })} htmlFor="delete-confirm">
+          <Input id="delete-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+        </Field>
+
+        {error && (
+          <div role="alert" className="flex flex-col gap-2 text-danger">
+            <p className="break-words">{messageOf(error, t("common.unknownError"))}</p>
+            {canForce && (
+              <div className="flex flex-col gap-2 rounded-md border border-border p-3 text-text">
+                <p>{t("page.deploy.delete.forceHint")}</p>
+                <Button variant="danger" className="self-start" onClick={() => run(true)} disabled={!matches} loading={del.isPending}>
+                  {t("page.deploy.delete.force")}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </Dialog>
   );
 }

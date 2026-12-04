@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, Power, PowerOff, Rocket, RotateCcw, ServerCog, ShieldCheck } from "lucide-react";
+import { ExternalLink, Plus, Power, PowerOff, Rocket, RotateCcw, ServerCog, ShieldCheck, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
 import { ConfirmDialog } from "../components/admin/ConfirmDialog";
 import { useToast } from "../components/admin/toast";
 import { ThaiTime } from "../components/admin/status";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { DropZone } from "../components/admin/deploy/DropZone";
-import { AddTargetDialog, CreateSiteDialog, VerifyTargetDialog } from "../components/admin/deploy/dialogs";
+import { AddTargetDialog, CreateSiteDialog, DeleteSiteDialog, VerifyTargetDialog } from "../components/admin/deploy/dialogs";
+import { SiteHealthPanel, SiteStatusCell } from "../components/admin/deploy/health";
 import { Badge, Button, Card, CardHeader, Dialog, Field, Select, Skeleton } from "../components/ui";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
@@ -70,6 +71,7 @@ export function DeployPage() {
   const [addingTarget, setAddingTarget] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [creatingSite, setCreatingSite] = useState(false);
+  const [deleting, setDeleting] = useState<DeploySiteDto | null>(null);
 
   const target = targets.data?.find((x) => x.id === targetId) ?? targets.data?.find((x) => !x.disabled) ?? targets.data?.[0];
   const sites = useDeploySites(target?.id);
@@ -87,6 +89,7 @@ export function DeployPage() {
     if (prev && prev.id === d.id && prev.status === "running" && d.status !== "running") {
       void qc.invalidateQueries({ queryKey: ["deploy-sites"] });
       void qc.invalidateQueries({ queryKey: ["deployments"] });
+      void qc.invalidateQueries({ queryKey: ["deploy-site-status"] });
       if (d.status === "succeeded") toast.success(t("page.deploy.done"));
       else toast.error(t("page.deploy.failed"));
     }
@@ -312,8 +315,88 @@ export function DeployPage() {
                         </dd>
                       </div>
                     </dl>
+                    <SiteHealthPanel site={site} />
+                    {canDeploy && (
+                      <div className="flex justify-end">
+                        <Button variant="secondary" className="h-8 px-3 text-xs text-danger" onClick={() => setDeleting(site)}>
+                          <Trash2 className="size-3.5" aria-hidden />
+                          {t("page.deploy.delete.action")}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
+              </div>
+            </Card>
+          )}
+
+          {/* ภาพรวมโดเมนและสถานะของทุกไซต์บนเซิร์ฟเวอร์นี้ */}
+          {target && sites.data && sites.data.length > 0 && (
+            <Card>
+              <CardHeader title={t("page.deploy.overview.title")} description={t("page.deploy.overview.description")} />
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-surface-2 text-left text-xs text-muted">
+                    <tr>
+                      <th className="px-5 py-2.5 font-medium">{t("page.deploy.overview.site")}</th>
+                      <th className="px-5 py-2.5 font-medium">{t("page.deploy.site.fields.domain")}</th>
+                      <th className="px-5 py-2.5 font-medium">{t("page.deploy.health.title")}</th>
+                      <th className="px-5 py-2.5 font-medium">{t("page.deploy.site.currentRelease")}</th>
+                      <th className="px-5 py-2.5 text-right font-medium">
+                        <span className="sr-only">{t("page.deploy.history.actions")}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {sites.data.map((s) => (
+                      <tr key={s.id} className={s.id === site?.id ? "bg-surface-2" : "hover:bg-surface-2"}>
+                        <td className="px-5 py-3">
+                          <div className="font-medium">{s.name}</div>
+                          <div className="text-xs text-muted">{t(`page.deploy.kind.${s.kind}`)}</div>
+                        </td>
+                        <td className="px-5 py-3">
+                          {s.url ? (
+                            <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                              {s.domain}
+                              <ExternalLink className="size-3" aria-hidden />
+                            </a>
+                          ) : (
+                            <span className="text-muted">{t("common.dash")}</span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3">
+                          <SiteStatusCell site={s} />
+                        </td>
+                        <td className="px-5 py-3">
+                          {s.current_release ? <ReleaseLabel release={s.current_release} /> : <span className="text-muted">{t("common.dash")}</span>}
+                        </td>
+                        <td className="px-5 py-3">
+                          <div className="flex justify-end gap-2">
+                            {s.id !== site?.id && (
+                              <Button
+                                variant="secondary"
+                                className="h-8 px-3 text-xs"
+                                onClick={() => {
+                                  setSiteId(s.id);
+                                  setActiveId(null);
+                                  setFile(null);
+                                }}
+                              >
+                                {t("page.deploy.overview.select")}
+                              </Button>
+                            )}
+                            {canDeploy && (
+                              <Button variant="secondary" className="h-8 px-3 text-xs text-danger" onClick={() => setDeleting(s)} aria-label={`${t("page.deploy.delete.action")} ${s.name}`}>
+                                <Trash2 className="size-3.5" aria-hidden />
+                                {t("page.deploy.delete.action")}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </Card>
           )}
@@ -451,6 +534,17 @@ export function DeployPage() {
           config={config.data}
           onClose={() => setCreatingSite(false)}
           onCreated={(created) => setSiteId(created.id)}
+        />
+      )}
+
+      {deleting && (
+        <DeleteSiteDialog
+          site={deleting}
+          onClose={() => {
+            if (deleting.id === siteId) setSiteId(null);
+            setActiveId(null);
+            setDeleting(null);
+          }}
         />
       )}
 

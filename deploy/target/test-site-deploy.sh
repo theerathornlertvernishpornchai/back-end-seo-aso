@@ -45,6 +45,41 @@ check_fails "nextjs needs a valid port"                 bash "$SCRIPT" activate 
 check_fails "missing release dir"                       bash "$SCRIPT" activate static demo 20990101000000 - -
 check_fails "discard rejects bad name"                  bash "$SCRIPT" discard '../x' "$REL"
 
+# status / remove (ไม่ต้องใช้ symlink)
+check_fails "status rejects bad name"                   bash "$SCRIPT" status static '../x'
+check_fails "status rejects bad kind"                   bash "$SCRIPT" status php demo
+check_fails "remove rejects bad name"                   bash "$SCRIPT" remove static 'Demo'
+check_fails "remove rejects path traversal"             bash "$SCRIPT" remove static '../sites'
+check_fails "remove needs two args"                     bash "$SCRIPT" remove static
+check       "status of unknown site is not deployed"    bash -c "bash '$SCRIPT' status static ghost | grep -q '^deployed=no$'"
+check       "status of static site shows service n/a"   bash -c "bash '$SCRIPT' status static demo | grep -q '^service=n/a$'"
+check       "status of nextjs site asks systemd"        bash -c "bash '$SCRIPT' status nextjs demo | grep -q '^service='"
+check       "remove of unknown site is idempotent"      bash "$SCRIPT" remove static ghost
+
+mkdir -p "$T/sites/doomed/releases/$REL" "$T/sites/keep/releases/$REL"
+echo x > "$T/sites/doomed/releases/$REL/index.html"
+echo x > "$T/sites/keep/releases/$REL/index.html"
+echo "server {}" > "$T/nginx/site-doomed.conf"
+echo "[Service]" > "$T/systemd/site-doomed.service"
+check       "status sees vhost"                         bash -c "bash '$SCRIPT' status static doomed | grep -q '^vhost=yes$'"
+check       "remove deletes the site"                   bash "$SCRIPT" remove nextjs doomed
+check       "site directory is gone"                    test ! -e "$T/sites/doomed"
+check       "nginx vhost is gone"                       test ! -e "$T/nginx/site-doomed.conf"
+check       "systemd unit is gone"                      test ! -e "$T/systemd/site-doomed.service"
+check       "other sites are untouched"                 test -f "$T/sites/keep/releases/$REL/index.html"
+check       "remove is repeatable"                      bash "$SCRIPT" remove nextjs doomed
+
+# nginx -t ล้มเหลวหลังลบ vhost → ต้องคืน config เดิมและไม่ลบไฟล์
+mkdir -p "$T/sites/guarded/releases/$REL" "$T/badbin"
+echo x > "$T/sites/guarded/releases/$REL/index.html"
+echo "server {}" > "$T/nginx/site-guarded.conf"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/badbin/nginx"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/badbin/systemctl"
+chmod +x "$T/badbin/nginx" "$T/badbin/systemctl"
+check_fails "remove aborts when nginx -t fails"         env PATH="$T/badbin:$PATH" bash "$SCRIPT" remove static guarded
+check       "vhost restored after failed removal"       test -f "$T/nginx/site-guarded.conf"
+check       "files kept after failed removal"           test -f "$T/sites/guarded/releases/$REL/index.html"
+
 # ส่วนที่ต้องใช้ symlink จริง (Windows/Git Bash ปกติสร้างไม่ได้ จึงข้ามเมื่อไม่รองรับ — ให้รันบน Linux)
 ln -s probe-target "$T/probe-link" 2>/dev/null
 if [ "$(readlink "$T/probe-link" 2>/dev/null)" = "probe-target" ]; then

@@ -55,9 +55,74 @@ export interface DeploySiteDto {
   domain: string | null;
   url: string | null;
   port: number | null;
+  zone_id: string | null;
+  /** ระบบนี้สร้าง DNS record ให้ไซต์นี้ไว้ */
+  dns_managed: boolean;
   current_release: string | null;
   last_deployment: DeploymentDto | null;
   created_at: string;
+}
+
+/** สถานะรวมของไซต์ (ป้ายเดียว) */
+export type SiteState = "online" | "http_error" | "unreachable" | "dns_error" | "blocked" | "no_domain" | "never_deployed";
+
+export interface HttpProbeDto {
+  state: Exclude<SiteState, "no_domain" | "never_deployed">;
+  url: string;
+  scheme: "https" | "http" | null;
+  status_code: number | null;
+  latency_ms: number | null;
+  error: string | null;
+  https_error: string | null;
+  checked_at: string;
+}
+
+export interface ServerStatusDto {
+  checked: boolean;
+  reason?: string;
+  deployed?: boolean;
+  release?: string | null;
+  in_sync?: boolean;
+  vhost?: boolean;
+  service?: string;
+  error?: string;
+}
+
+export interface SiteStatusDto {
+  site_id: number;
+  state: SiteState;
+  http: HttpProbeDto | null;
+  server: ServerStatusDto | null;
+  checked_at: string;
+}
+
+export interface DomainCheckDto {
+  domain: string;
+  valid: boolean;
+  used_by: {
+    id: number;
+    name: string;
+    kind: DeployKind;
+    target_id: number;
+    target_name: string;
+    current_release: string | null;
+    dns_managed: boolean;
+  } | null;
+  dns: {
+    checked: true;
+    records: { type: string; content: string; proxied: boolean }[];
+    points_to_target: boolean | null;
+    owned_by_used_site: boolean;
+    /** มี record อยู่แต่ชี้ที่อื่นและไม่ใช่ของระบบนี้ → จะไม่เขียนทับ */
+    conflict: boolean;
+  } | null;
+}
+
+export interface DeleteSiteResultDto {
+  deleted: true;
+  server_removed: boolean;
+  dns_removed: boolean | null;
+  warnings: string[];
 }
 
 export interface ProbeDto {
@@ -84,6 +149,8 @@ export interface CreateSiteInput {
   kind: DeployKind;
   domain?: string;
   zone_id?: string;
+  /** โดเมนมีไซต์อื่นใช้อยู่: ลบไซต์เดิมทิ้งแล้วสร้างใหม่แทน */
+  replace_existing?: boolean;
 }
 
 /** release id (YYYYMMDDHHmmss, UTC) → เวลาอ่านง่าย */

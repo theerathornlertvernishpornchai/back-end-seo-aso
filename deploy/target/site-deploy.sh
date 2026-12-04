@@ -10,11 +10,13 @@
 #   activate <static|spa|nextjs> <ชื่อไซต์> <release> <โดเมน|-> <port|->
 #   rollback <static|spa|nextjs> <ชื่อไซต์> <release>
 #   discard  <ชื่อไซต์> <release>        ลบ release ที่อัปโหลดแล้วแต่ไม่ได้เปิดใช้
+#   status   <static|spa|nextjs> <ชื่อไซต์>   พิมพ์ deployed= release= vhost= service= (อ่านอย่างเดียว)
+#   remove   <static|spa|nextjs> <ชื่อไซต์>   ลบไซต์ทั้งหมด: vhost nginx, systemd unit, ไฟล์ทุก release (ทำซ้ำได้)
 
 set -euo pipefail
 umask 022
 
-VERSION="1"
+VERSION="2"
 SITES_ROOT="${SITE_DEPLOY_SITES_ROOT:-/var/www/sites}"
 CONF_FILE="${SITE_DEPLOY_CONF:-/etc/site-deploy.conf}"
 NGINX_DIR="${SITE_DEPLOY_NGINX_DIR:-/etc/nginx/conf.d}"
@@ -235,10 +237,64 @@ cmd_discard() {
   echo "discarded $name release $release"
 }
 
+cmd_status() {
+  [ "$#" -eq 2 ] || die "usage: status <kind> <name>"
+  local kind=$1 name=$2
+  valid_kind "$kind" || die "invalid kind"
+  valid_slug "$name" || die "invalid site name"
+  local dir; dir="$(site_dir "$name")"
+  local release="none"
+  if [ -L "$dir/current" ]; then release="$(basename "$(readlink "$dir/current")")"; fi
+  if [ "$release" = "none" ]; then echo "deployed=no"; else echo "deployed=yes"; fi
+  echo "release=$release"
+  if [ -f "$NGINX_DIR/site-$name.conf" ]; then echo "vhost=yes"; else echo "vhost=no"; fi
+  if [ "$kind" = "nextjs" ]; then
+    local state; state="$(systemctl is-active "site-$name" 2>/dev/null || true)"
+    echo "service=${state:-unknown}"
+  else
+    echo "service=n/a"
+  fi
+}
+
+# ลบไซต์ทั้งหมด ทำซ้ำได้ (ไม่มีอะไรให้ลบ = สำเร็จ) เพื่อให้ลองใหม่ได้ถ้าครั้งก่อนหยุดกลางทาง
+# ลำดับ: nginx ก่อน (ตรวจ config ผ่านจึงไปต่อ) → service → ไฟล์ — ถ้า nginx เสียจะคืน config เดิมและไม่ลบอะไรเพิ่ม
+cmd_remove() {
+  [ "$#" -eq 2 ] || die "usage: remove <kind> <name>"
+  local kind=$1 name=$2
+  valid_kind "$kind" || die "invalid kind"
+  valid_slug "$name" || die "invalid site name"
+  local dir; dir="$(site_dir "$name")"
+  [ ! -L "$dir" ] || die "refusing to remove: $dir is a symlink"
+
+  local conf="$NGINX_DIR/site-$name.conf"
+  if [ -f "$conf" ]; then
+    mv -f "$conf" "$conf.removed"
+    if ! reload_nginx; then
+      mv -f "$conf.removed" "$conf"
+      die "nginx config test failed after removing the vhost; nothing was removed"
+    fi
+    rm -f "$conf.removed"
+  fi
+  rm -f "$conf.new" "$conf.prev"
+
+  local unit="$SYSTEMD_DIR/site-$name.service"
+  if [ -f "$unit" ]; then
+    systemctl stop "site-$name" >/dev/null 2>&1 || true
+    systemctl disable "site-$name" >/dev/null 2>&1 || true
+    rm -f "$unit"
+    systemctl daemon-reload
+  fi
+
+  if [ -d "$dir" ]; then rm -rf -- "${dir:?}"; fi
+  echo "removed $name"
+}
+
 case "${1:-}" in
   version)  cmd_version ;;
   activate) shift; cmd_activate "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
   discard)  shift; cmd_discard "$@" ;;
-  *) die "unknown command (use: version | activate | rollback | discard)" ;;
+  status)   shift; cmd_status "$@" ;;
+  remove)   shift; cmd_remove "$@" ;;
+  *) die "unknown command (use: version | activate | rollback | discard | status | remove)" ;;
 esac

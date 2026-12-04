@@ -14,8 +14,17 @@ import { prisma, writeAudit } from "../db.js";
 import { conflict, HttpError, notFound, unprocessable } from "../lib/errors.js";
 import { encryptSecret, parseSecretKey } from "../lib/secretbox.js";
 import { listZip } from "../lib/deploy/archive.js";
-import { ensureDnsRecord, listZones, type CloudflareZone } from "../lib/deploy/cloudflare.js";
-import { probeTarget, rollbackSite, runDeployment, tryLockSite, unlockSite } from "../lib/deploy/service.js";
+import { ensureDnsRecord, findDnsRecords, listZones, type CloudflareZone } from "../lib/deploy/cloudflare.js";
+import { probeHttp, siteState, type HttpProbe } from "../lib/deploy/health.js";
+import {
+  fetchServerStatus,
+  probeTarget,
+  removeSite,
+  rollbackSite,
+  runDeployment,
+  tryLockSite,
+  unlockSite,
+} from "../lib/deploy/service.js";
 import {
   allocatePort,
   ArchiveError,
@@ -69,6 +78,24 @@ const siteBody = z.object({
   kind: z.enum(["static", "spa", "nextjs"]),
   domain: z.string().trim().max(253).optional(),
   zone_id: z.string().trim().min(1).max(64).optional(),
+  /** โดเมนนี้ถูกไซต์อื่นใช้อยู่ → ลบไซต์เดิมทิ้งทั้งหมดแล้วสร้างไซต์ใหม่แทน (ต้องส่ง true ชัดเจน) */
+  replace_existing: z.boolean().optional(),
+});
+
+const statusQuery = z.object({ deep: z.enum(["0", "1"]).default("0") });
+
+const domainCheckQuery = z.object({
+  domain: z.string().trim().min(1).max(253),
+  zone_id: z.string().trim().min(1).max(64).optional(),
+  target_id: z.coerce.number().int().positive().optional(),
+});
+
+const deleteSiteQuery = z.object({
+  /** ต้องพิมพ์ชื่อไซต์ให้ตรง กันกดลบพลาด */
+  confirm: z.string().trim().min(1).max(64),
+  delete_dns: z.enum(["true", "false"]).default("true"),
+  /** ลบจากระบบนี้แม้ลบบนเซิร์ฟเวอร์ไม่สำเร็จ (ไฟล์อาจค้างบนเซิร์ฟเวอร์) */
+  force: z.enum(["true", "false"]).default("false"),
 });
 
 const rollbackBody = z.object({ release: z.string().regex(RELEASE_RE) });
@@ -125,6 +152,9 @@ function siteDto(s: SiteWithRefs) {
     domain: s.domain,
     url: s.domain ? `https://${s.domain}` : null,
     port: s.port,
+    zone_id: s.zoneId,
+    /** ระบบนี้สร้าง DNS record ให้ไซต์นี้ไว้ (ลบไซต์แล้วลบ record ตามได้) */
+    dns_managed: !!s.dnsRecordId,
     current_release: s.currentRelease,
     last_deployment: last ? deploymentDto(last, false) : null,
     created_at: s.createdAt.toISOString(),
@@ -173,6 +203,10 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     zoneCache = { at: Date.now(), zones: z };
     return z;
   }
+
+  // ผลตรวจ HTTP จำไว้ช่วงสั้นๆ กันหน้าเว็บหลายแท็บ/หลายแถวยิงซ้ำถี่
+  const probeCache = new Map<number, { at: number; probe: HttpProbe }>();
+  const PROBE_CACHE_MS = 10_000;
 
   // ---------- สถานะการตั้งค่า / Cloudflare ----------
 
@@ -291,6 +325,93 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     return rows.map(siteDto);
   });
 
+  // สถานะออนไลน์ของไซต์: ยิง HTTP(S) ไปที่โดเมนจริง; deep=1 เพิ่มการถามเซิร์ฟเวอร์ปลายทางผ่าน SSH (vhost/service/release)
+  app.get<{ Params: { id: string } }>("/v1/admin/deploy/sites/:id/status", adminOnly, async (request) => {
+    const id = parse(idParam, request.params).id;
+    const q = parse(statusQuery, request.query);
+    const site = await prisma.deploySite.findUnique({ where: { id }, include: { target: true } });
+    if (!site) throw notFound("site");
+
+    let http: HttpProbe | null = null;
+    if (site.domain && site.currentRelease) {
+      const cached = probeCache.get(id);
+      if (cached && Date.now() - cached.at < PROBE_CACHE_MS) {
+        http = cached.probe;
+      } else {
+        http = await probeHttp(site.domain);
+        probeCache.set(id, { at: Date.now(), probe: http });
+      }
+    }
+    const server = q.deep === "1" ? await fetchServerStatus(site, env) : null;
+    return { site_id: id, state: siteState(site, http), http, server, checked_at: new Date().toISOString() };
+  });
+
+  // ตรวจโดเมนก่อนสร้างไซต์: ใครใช้อยู่ และ DNS ใน Cloudflare เป็นอย่างไร
+  app.get("/v1/admin/deploy/domains/check", adminOnly, async (request) => {
+    const q = parse(domainCheckQuery, request.query);
+    const domain = normalizeDomain(q.domain);
+    if (!domain) return { domain: q.domain, valid: false, used_by: null, dns: null };
+
+    const used = await prisma.deploySite.findUnique({ where: { domain }, include: { target: { select: { name: true } } } });
+    const usedBy = used
+      ? {
+          id: used.id,
+          name: used.name,
+          kind: used.kind,
+          target_id: used.targetId,
+          target_name: used.target.name,
+          current_release: used.currentRelease,
+          dns_managed: !!used.dnsRecordId,
+        }
+      : null;
+
+    let dns: {
+      checked: true;
+      records: { type: string; content: string; proxied: boolean }[];
+      points_to_target: boolean | null;
+      owned_by_used_site: boolean;
+      conflict: boolean;
+    } | null = null;
+    if (q.zone_id && env.CLOUDFLARE_API_TOKEN) {
+      const zone = (await zones()).find((z) => z.id === q.zone_id);
+      if (!zone) throw unprocessable("unknown Cloudflare zone");
+      if (!domainInZone(domain, zone.name)) return { domain, valid: false, used_by: usedBy, dns: null };
+      const target = q.target_id ? await prisma.deployTarget.findUnique({ where: { id: q.target_id }, select: { publicIp: true } }) : null;
+      const records = await findDnsRecords(env.CLOUDFLARE_API_TOKEN, zone.id, domain);
+      const address = records.filter((r) => r.type === "A" || r.type === "AAAA");
+      const pointsToTarget = target?.publicIp ? address.some((r) => r.content === target.publicIp) : null;
+      const owned = !!used?.dnsRecordId && records.some((r) => r.id === used.dnsRecordId);
+      dns = {
+        checked: true,
+        records: records.map((r) => ({ type: r.type, content: r.content, proxied: r.proxied })),
+        points_to_target: pointsToTarget,
+        owned_by_used_site: owned,
+        conflict: records.length > 0 && !pointsToTarget && !owned,
+      };
+    }
+    return { domain, valid: true, used_by: usedBy, dns };
+  });
+
+  // ลบไซต์ทั้งหมด (เซิร์ฟเวอร์ + DNS ที่เราสร้าง + ประวัติ) — ย้อนกลับไม่ได้
+  app.delete<{ Params: { id: string } }>("/v1/admin/deploy/sites/:id", adminOnly, async (request) => {
+    const id = parse(idParam, request.params).id;
+    const q = parse(deleteSiteQuery, request.query);
+    const force = q.force === "true";
+    const site = await prisma.deploySite.findUnique({ where: { id }, include: { target: true } });
+    if (!site) throw notFound("site");
+    if (q.confirm !== site.name) throw unprocessable("confirmation does not match the site name");
+    if (!force) requireSecretKey(env);
+
+    if (!tryLockSite(id)) throw conflict("deploy_in_progress", "a deploy or rollback is running for this site");
+    try {
+      const result = await removeSite({ env, site, deleteDns: q.delete_dns === "true", force, actor: actorOf(request) });
+      probeCache.delete(id);
+      return { deleted: true, ...result };
+    } finally {
+      unlockSite(id);
+    }
+  });
+
   app.post("/v1/admin/deploy/sites", adminOnly, async (request, reply) => {
     const body = parse(siteBody, request.body);
     const target = await prisma.deployTarget.findUnique({ where: { id: body.target_id } });
@@ -304,16 +425,38 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     }
     if (body.zone_id && !domain) throw unprocessable("zone_id requires a domain");
 
-    if (await prisma.deploySite.findUnique({ where: { targetId_name: { targetId: target.id, name: body.name } } })) {
-      throw conflict("duplicate_name", "a site with this name already exists on this server");
+    // โดเมนนี้มีไซต์อื่นใช้อยู่ไหม — ถ้ามี ต้องให้ผู้ใช้ยืนยัน "แทนที่" ชัดเจนเท่านั้น
+    let replacing: Prisma.DeploySiteGetPayload<{ include: { target: true } }> | null = null;
+    if (domain) {
+      const existing = await prisma.deploySite.findUnique({ where: { domain }, include: { target: true } });
+      if (existing) {
+        if (!body.replace_existing) {
+          throw conflict("duplicate_domain", "this domain is already used by another site", {
+            site: {
+              id: existing.id,
+              name: existing.name,
+              kind: existing.kind,
+              target_name: existing.target.name,
+              current_release: existing.currentRelease,
+            },
+          });
+        }
+        replacing = existing;
+      }
     }
-    if (domain && (await prisma.deploySite.findUnique({ where: { domain } }))) {
-      throw conflict("duplicate_domain", "this domain is already used by another site");
+
+    const sameName = await prisma.deploySite.findUnique({ where: { targetId_name: { targetId: target.id, name: body.name } } });
+    if (sameName && sameName.id !== replacing?.id) {
+      throw conflict("duplicate_name", "a site with this name already exists on this server");
     }
 
     let port: number | null = null;
     if (body.kind === "nextjs") {
-      const used = await prisma.deploySite.findMany({ where: { targetId: target.id, port: { not: null } }, select: { port: true } });
+      // port ของไซต์ที่กำลังจะถูกแทนที่จะว่างหลังลบ จึงไม่นับ
+      const used = await prisma.deploySite.findMany({
+        where: { targetId: target.id, port: { not: null }, ...(replacing ? { id: { not: replacing.id } } : {}) },
+        select: { port: true },
+      });
       port = allocatePort(
         used.map((u) => u.port as number),
         target.portRangeStart,
@@ -322,13 +465,44 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
       if (port === null) throw conflict("no_free_port", "no free port left in this server's port range");
     }
 
-    let dnsRecordId: string | null = null;
+    // ตรวจเงื่อนไข DNS ให้ครบ "ก่อน" ลบของเดิม เพื่อไม่ให้ลบไปแล้วสร้างใหม่ไม่ได้
+    let zone: CloudflareZone | undefined;
+    let keepDns = false;
     if (domain && body.zone_id) {
       if (!env.CLOUDFLARE_API_TOKEN) throw new HttpError(503, "cloudflare_not_configured", "CLOUDFLARE_API_TOKEN is not set on the API server");
       if (!target.publicIp) throw unprocessable("this server has no public IP; set one to create DNS records");
-      const zone = (await zones()).find((z) => z.id === body.zone_id);
+      zone = (await zones()).find((z) => z.id === body.zone_id);
       if (!zone) throw unprocessable("unknown Cloudflare zone");
       if (!domainInZone(domain, zone.name)) throw unprocessable(`domain must be ${zone.name} or a subdomain of it`);
+
+      const records = await findDnsRecords(env.CLOUDFLARE_API_TOKEN, zone.id, domain);
+      const usable = records.some((r) => {
+        if (r.type !== "A" && r.type !== "AAAA") return false;
+        if (r.content === target.publicIp) return true;
+        // record ที่ระบบนี้สร้างให้ไซต์เดิม และยังไม่มีใครแก้ → ลบแล้วสร้างใหม่ได้
+        return !!replacing && r.id === replacing.dnsRecordId && r.content === replacing.target.publicIp;
+      });
+      if (records.length > 0 && !usable) {
+        throw conflict("dns_record_exists", `a DNS record for ${domain} already exists and points elsewhere`, {
+          existing: records.map((r) => ({ type: r.type, content: r.content })),
+        });
+      }
+      // ไซต์เดิมกับใหม่ชี้ IP เดียวกันใน zone เดียวกัน → ใช้ record เดิมต่อ ไม่ต้องลบแล้วสร้าง (ไม่มีช่วง DNS หาย)
+      keepDns = !!replacing && replacing.zoneId === zone.id && replacing.target.publicIp === target.publicIp;
+    }
+
+    if (replacing) {
+      if (!tryLockSite(replacing.id)) throw conflict("deploy_in_progress", "the existing site is being deployed right now; try again later");
+      try {
+        await removeSite({ env, site: replacing, deleteDns: !keepDns, force: false, actor: actorOf(request) });
+        probeCache.delete(replacing.id);
+      } finally {
+        unlockSite(replacing.id);
+      }
+    }
+
+    let dnsRecordId: string | null = null;
+    if (domain && zone && env.CLOUDFLARE_API_TOKEN && target.publicIp) {
       const dns = await ensureDnsRecord(env.CLOUDFLARE_API_TOKEN, zone.id, domain, target.publicIp);
       dnsRecordId = dns.recordId;
     }
@@ -353,7 +527,7 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
         action: "deploy.site_create",
         entityType: "deploy_site",
         entityId: created.id,
-        detail: { name: created.name, kind: created.kind, domain, port, dns_created: !!dnsRecordId },
+        detail: { name: created.name, kind: created.kind, domain, port, dns_created: !!dnsRecordId, replaced_site: replacing?.name ?? null },
       });
       return reply.code(201).send(siteDto(created));
     } catch (err) {

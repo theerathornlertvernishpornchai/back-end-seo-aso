@@ -7,6 +7,8 @@ import { HttpError } from "../errors.js";
 import { decryptSecret, parseSecretKey } from "../secretbox.js";
 import { extractPlanned, listZip } from "./archive.js";
 import { openSsh, sftpMkdirp, sftpPut, shQuote, type ExecResult, type SshSession, type SshTargetConfig } from "./ssh.js";
+import { deleteDnsRecordIfOurs } from "./cloudflare.js";
+import { parseHelperStatus } from "./health.js";
 import { planArchive } from "./validate.js";
 
 /** ค่าคงที่ฝั่งเซิร์ฟเวอร์ปลายทาง — ต้องตรงกับ deploy/target/site-deploy.sh */
@@ -273,6 +275,140 @@ export async function rollbackSite(params: {
     }).catch(() => undefined);
     throw new HttpError(502, "rollback_failed", message);
   }
+}
+
+// ---------- สถานะฝั่งเซิร์ฟเวอร์ปลายทาง ----------
+
+export interface ServerStatus {
+  checked: boolean;
+  /** ไม่ได้ตรวจเพราะอะไร: target_disabled | host_not_verified */
+  reason?: string;
+  deployed?: boolean;
+  release?: string | null;
+  /** release บนเซิร์ฟเวอร์ตรงกับที่ระบบนี้บันทึกไว้ */
+  in_sync?: boolean;
+  vhost?: boolean;
+  service?: string;
+  error?: string;
+}
+
+export async function fetchServerStatus(site: SiteWithTarget, env: Env): Promise<ServerStatus> {
+  if (site.target.disabledAt) return { checked: false, reason: "target_disabled" };
+  if (!site.target.hostFingerprint) return { checked: false, reason: "host_not_verified" };
+  try {
+    const session = await openSsh(sshConfigFor(site.target, env, "pinned"));
+    try {
+      const res = await runHelper(session, ["status", site.kind, site.name], 20_000);
+      if (res.code !== 0) return { checked: true, error: helperMessage(res) };
+      const parsed = parseHelperStatus(res.stdout);
+      if (!parsed) return { checked: true, error: "unexpected output from site-deploy status" };
+      return {
+        checked: true,
+        deployed: parsed.deployed,
+        release: parsed.release,
+        in_sync: parsed.release === site.currentRelease,
+        vhost: parsed.vhost,
+        service: parsed.service,
+      };
+    } finally {
+      session.close();
+    }
+  } catch (err) {
+    return { checked: true, error: errorMessage(err).slice(0, 300) };
+  }
+}
+
+// ---------- ลบไซต์ ----------
+
+export interface RemoveSiteResult {
+  /** ลบไฟล์/vhost/service บนเซิร์ฟเวอร์สำเร็จ (false = ข้าม เพราะ force) */
+  server_removed: boolean;
+  /** true = ลบ DNS record แล้ว, false = ไม่ได้ลบ (ดู warnings), null = ไม่เกี่ยวข้อง */
+  dns_removed: boolean | null;
+  warnings: string[];
+}
+
+/**
+ * ลบไซต์ให้หายทั้งหมด: เซิร์ฟเวอร์ปลายทาง → DNS (เฉพาะ record ที่ระบบนี้สร้าง) → ประวัติใน DB
+ * ถ้าลบบนเซิร์ฟเวอร์ไม่สำเร็จจะหยุดและไม่แตะ DB (ไฟล์ไม่กลายเป็นของกำพร้า) เว้นแต่ force
+ * ผู้เรียกต้องถือล็อกของไซต์ (tryLockSite) อยู่แล้ว
+ */
+export async function removeSite(params: {
+  env: Env;
+  site: SiteWithTarget;
+  deleteDns: boolean;
+  force: boolean;
+  actor: Actor;
+}): Promise<RemoveSiteResult> {
+  const { env, site, deleteDns, force, actor } = params;
+  const warnings: string[] = [];
+  let serverRemoved = false;
+
+  const reachable = !site.target.disabledAt && !!site.target.hostFingerprint;
+  if (reachable) {
+    try {
+      const session = await openSsh(sshConfigFor(site.target, env, "pinned"));
+      try {
+        const res = await runHelper(session, ["remove", site.kind, site.name], 60_000);
+        if (res.code !== 0) throw new Error(helperMessage(res));
+        serverRemoved = true;
+      } finally {
+        session.close();
+      }
+    } catch (err) {
+      const message = errorMessage(err);
+      if (!force) {
+        throw new HttpError(502, "remove_failed", `could not remove the site from the server: ${message}`, { can_force: true });
+      }
+      warnings.push(`server_cleanup_failed: ${message.slice(0, 300)}`);
+    }
+  } else if (!force) {
+    throw new HttpError(409, "target_unavailable", "the server is disabled or not verified, so the site cannot be removed from it", {
+      can_force: true,
+    });
+  } else {
+    warnings.push("server_cleanup_skipped");
+  }
+
+  let dnsRemoved: boolean | null = null;
+  if (deleteDns && site.domain && site.zoneId && site.dnsRecordId) {
+    if (!env.CLOUDFLARE_API_TOKEN) {
+      dnsRemoved = false;
+      warnings.push("dns_skipped_no_token");
+    } else {
+      try {
+        const outcome = await deleteDnsRecordIfOurs(env.CLOUDFLARE_API_TOKEN, site.zoneId, site.domain, site.dnsRecordId, site.target.publicIp);
+        dnsRemoved = outcome === "deleted";
+        if (outcome === "skipped_changed") warnings.push("dns_changed_left_as_is");
+        if (outcome === "missing") warnings.push("dns_record_already_gone");
+      } catch (err) {
+        dnsRemoved = false;
+        warnings.push(`dns_delete_failed: ${errorMessage(err).slice(0, 200)}`);
+      }
+    }
+  }
+
+  await prisma.$transaction([
+    prisma.deployment.deleteMany({ where: { siteId: site.id } }),
+    prisma.deploySite.delete({ where: { id: site.id } }),
+  ]);
+  await writeAudit(prisma, {
+    ...actor,
+    action: "deploy.site_delete",
+    entityType: "deploy_site",
+    entityId: site.id,
+    detail: {
+      name: site.name,
+      kind: site.kind,
+      domain: site.domain,
+      target: site.target.name,
+      server_removed: serverRemoved,
+      dns_removed: dnsRemoved,
+      forced: force,
+      warnings,
+    } as Prisma.InputJsonValue,
+  });
+  return { server_removed: serverRemoved, dns_removed: dnsRemoved, warnings };
 }
 
 /** งานที่ค้างเป็น running ตอน API เริ่มใหม่ = ถูกขัดจังหวะ จึงปิดเป็น failed */

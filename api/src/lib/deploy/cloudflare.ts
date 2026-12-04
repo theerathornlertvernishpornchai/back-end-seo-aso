@@ -51,6 +51,45 @@ export async function listZones(token: string): Promise<CloudflareZone[]> {
   return zones.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export interface DnsRecordInfo {
+  id: string;
+  type: string;
+  content: string;
+  proxied: boolean;
+}
+
+/** record ทั้งหมดของชื่อนี้ (ใช้ตรวจโดเมนก่อนสร้าง/ก่อนลบ) */
+export async function findDnsRecords(token: string, zoneId: string, fqdn: string): Promise<DnsRecordInfo[]> {
+  const found = await cf<{ id: string; type: string; content: string; proxied?: boolean }[]>(
+    token,
+    `/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(fqdn)}`,
+  );
+  return found.result.map((r) => ({ id: r.id, type: r.type, content: r.content, proxied: !!r.proxied }));
+}
+
+export type DnsDeleteOutcome = "deleted" | "missing" | "skipped_changed";
+
+/**
+ * ลบ record ที่ระบบนี้เคยสร้าง — แต่จะลบก็ต่อเมื่อยังชี้ IP ของเซิร์ฟเวอร์เดิมอยู่
+ * ถ้าใครแก้ให้ชี้ที่อื่นแล้ว ถือว่าไม่ใช่ของเราอีกต่อไป จะไม่แตะ
+ */
+export async function deleteDnsRecordIfOurs(
+  token: string,
+  zoneId: string,
+  fqdn: string,
+  recordId: string,
+  expectedIp: string | null,
+): Promise<DnsDeleteOutcome> {
+  const records = await findDnsRecords(token, zoneId, fqdn);
+  const rec = records.find((r) => r.id === recordId);
+  if (!rec) return "missing";
+  if (expectedIp && rec.content !== expectedIp) return "skipped_changed";
+  await cf<{ id: string }>(token, `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(recordId)}`, {
+    method: "DELETE",
+  });
+  return "deleted";
+}
+
 export interface DnsEnsureResult {
   recordId: string;
   created: boolean;

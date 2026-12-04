@@ -11,8 +11,11 @@ import { changeOwnPassword, fetchMe, type AdminUserDto } from "./auth";
 import type {
   CreateSiteInput,
   CreateTargetInput,
+  DeleteSiteResultDto,
   DeployConfigDto,
   DeploymentDto,
+  DomainCheckDto,
+  SiteStatusDto,
   DeploySiteDto,
   DeployStatus,
   DeployTargetDto,
@@ -586,6 +589,52 @@ export function useDeployment(id: number | undefined) {
     queryFn: () => apiFetch<DeploymentDto>(`/v1/admin/deploy/deployments/${id}`),
     enabled: hasAccess && id !== undefined,
     refetchInterval: (query) => (query.state.data?.status === "running" ? 1500 : false),
+  });
+}
+
+/**
+ * สถานะออนไลน์ของไซต์ — ถามซ้ำทุก 30 วินาทีขณะเปิดหน้าอยู่ (หยุดเองเมื่อแท็บอยู่เบื้องหลัง)
+ * deep = ถามเซิร์ฟเวอร์ปลายทางผ่าน SSH ด้วย (ใช้เฉพาะไซต์ที่เลือก ไม่ใช้กับทุกแถว)
+ */
+export function useSiteStatus(siteId: number | undefined, deep = false) {
+  const hasAccess = useHasAccess();
+  return useQuery({
+    queryKey: ["deploy-site-status", siteId, deep],
+    queryFn: () => apiFetch<SiteStatusDto>(`/v1/admin/deploy/sites/${siteId}/status?deep=${deep ? 1 : 0}`),
+    enabled: hasAccess && siteId !== undefined,
+    refetchInterval: 30_000,
+    staleTime: 10_000,
+  });
+}
+
+/** ตรวจโดเมนก่อนสร้างไซต์: มีไซต์ไหนใช้อยู่ / DNS ใน Cloudflare เป็นอย่างไร */
+export function useDomainCheck(p: { domain: string; zoneId?: string; targetId?: number; enabled: boolean }) {
+  const hasAccess = useHasAccess();
+  const qs = new URLSearchParams({ domain: p.domain });
+  if (p.zoneId) qs.set("zone_id", p.zoneId);
+  if (p.targetId) qs.set("target_id", String(p.targetId));
+  return useQuery({
+    queryKey: ["deploy-domain-check", p.domain, p.zoneId ?? null, p.targetId ?? null],
+    queryFn: () => apiFetch<DomainCheckDto>(`/v1/admin/deploy/domains/check?${qs.toString()}`),
+    enabled: hasAccess && p.enabled && p.domain !== "",
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useDeleteSite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirm, deleteDns, force }: { id: number; confirm: string; deleteDns: boolean; force: boolean }) => {
+      const qs = new URLSearchParams({ confirm, delete_dns: String(deleteDns), force: String(force) });
+      return apiFetch<DeleteSiteResultDto>(`/v1/admin/deploy/sites/${id}?${qs.toString()}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["deploy-sites"] });
+      void qc.invalidateQueries({ queryKey: ["deploy-targets"] });
+      void qc.invalidateQueries({ queryKey: ["deploy-site-status"] });
+      void qc.invalidateQueries({ queryKey: ["deployments"] });
+    },
   });
 }
 
