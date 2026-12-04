@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+﻿import { useEffect, useState } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Sidebar, useSidebarCollapsed } from "./Sidebar";
 import { Topbar } from "./Topbar";
+import { useHasApiKey, useMe } from "../../lib/queries";
+import { Skeleton } from "../ui";
+import { ErrorState } from "./states";
 
 /** App shell (สเปก §3): sidebar ซ้าย + topbar sticky + content max-w 1440 */
 export function AdminLayout() {
@@ -10,6 +14,16 @@ export function AdminLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const me = useMe();
+  const hasKey = useHasApiKey();
+  const qc = useQueryClient();
+
+  // session หมดอายุระหว่างใช้งาน → ล้างสถานะผู้ใช้ ให้ gate ด้านล่างพาไปหน้า login
+  useEffect(() => {
+    const onUnauthorized = () => qc.setQueryData(["me"], null);
+    window.addEventListener("admin:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("admin:unauthorized", onUnauthorized);
+  }, [qc]);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -25,6 +39,25 @@ export function AdminLayout() {
       document.body.style.overflow = "";
     };
   }, [drawerOpen]);
+
+  // ยังไม่ login และไม่มี API key → ไปหน้า login (ยอมให้ API key ใช้ได้เหมือนเดิม)
+  if (!hasKey && me.isPending) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <Skeleton className="h-10 w-48" />
+      </div>
+    );
+  }
+  if (!hasKey && me.isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+      </div>
+    );
+  }
+  if (!hasKey && !me.data) {
+    return <Navigate to="/admin/login" replace state={{ from: location.pathname }} />;
+  }
 
   return (
     <div className="grid min-h-screen grid-cols-1 bg-bg lg:grid-cols-[auto_minmax(0,1fr)]">

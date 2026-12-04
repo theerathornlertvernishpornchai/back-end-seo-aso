@@ -1,4 +1,4 @@
-# สเปกเฟส 1 — news-intake-backend
+﻿# สเปกเฟส 1 — news-intake-backend
 
 เอกสารนี้สรุปสิ่งที่ตัดสินใจแล้วสำหรับเฟส 1 และสิ่งที่ยังรอคำตอบ ยังไม่ถือว่าล็อก API contract จนแก้ไม่ได้
 
@@ -12,7 +12,7 @@
 - ส่งออก: pull API แยกตามหมวด และ webhook ไปยังโดเมนใน allowlist
 - อนุมัติ/แก้ไขข่าวในเฟส 1 ทำผ่าน API ของแอดมิน ไม่มีหน้า UI
 
-**หน้าแอดมิน (React + Vite ในโฟลเดอร์ `admin/`):** ทำแล้ว (UI shell และหน้าหลัก ดู `admin/README.md`) ใช้ admin API key ที่วางในเมนูผู้ใช้ เก็บใน sessionStorage ของแท็บ ส่วนที่ยังเลื่อนไปเฟส 2 คือ login ด้วยอีเมลรหัสผ่านและบทบาทผู้ใช้หลายระดับ
+****หน้าแอดมิน (React + Vite ในโฟลเดอร์ `admin/`):** ทำแล้ว (UI shell และหน้าหลัก ดู `admin/README.md`) เข้าได้สองทาง: login ด้วยอีเมลรหัสผ่าน (session cookie แบบ httpOnly มีอายุ 12 ชม.) หรือ admin API key ที่วางในเมนูผู้ใช้ (เก็บใน sessionStorage ของแท็บ) บทบาทหลายระดับ owner/admin/editor/viewer ทำแล้วฝั่ง API และ UI
 
 งานอื่นที่ยังไม่อยู่ในเฟส 1 จนกว่าจะมีสเปกเพิ่ม เช่น บทบาทผู้ใช้หลายระดับ, ที่เก็บไฟล์บน S3 (เตรียม interface ไว้ก่อน), การ deploy ขึ้นเซิร์ฟเวอร์ และการเชื่อมเว็บปลายทางก่อนมีรายชื่อ consumer
 
@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | API แบ็กเอนด์ | `/api` | Node.js 20+, TypeScript, Fastify, Zod, Prisma, sharp | เฟส 1 |
 | ฐานข้อมูล | รันในเครื่อง | MySQL (สเปกเดิมระบุ 8; ทดสอบจริงบน MySQL 5.7 ของ Laragon และ schema เขียนให้รองรับ 5.7) | เฟส 1 |
-| หน้าแอดมิน | `admin/` | React + Vite (SPA) | ทำแล้ว (UI shell และหน้าหลัก); login และบทบาทอยู่เฟส 2 |
+| หน้าแอดมิน | `admin/` | React + Vite (SPA) | ทำแล้ว (UI shell, หน้าหลัก, login, หน้าผู้ใช้และบทบาท) |
 
 เหตุผลที่เลือกสแต็ก API
 
@@ -58,12 +58,12 @@ ORM ที่ใช้คือ **Prisma**
 - ใช้เรียก `GET /v1/feed` และ `GET /v1/stories/:id`
 - เห็นเฉพาะข่าวที่สถานะเป็น `published`
 
-### 3.3 แอดมิน (เฟส 1 ใช้ API ไม่มีหน้า login)
+### 3.3 แอดมิน
 
 - ใช้ admin API key แยกจาก key ของบอทและ consumer
 - ใช้เรียกเฉพาะเส้นทางภายใต้ `/v1/admin/...` เช่น อนุมัติ ปฏิเสธ และแก้ไขข่าวร่าง
-- หน้าแอดมินใน `admin/` ใช้ key นี้ตรงๆ (ไม่มี login) และ key ใหม่จะแสดงครั้งเดียว
-- การ login ด้วยอีเมล รหัสผ่าน (bcrypt หรือ argon2) และ session cookie แบบ `httpOnly` จะมาพร้อมหน้าแอดมินในเฟส 2
+- หน้าแอดมินใน `admin/` ใช้ได้ทั้ง session (login) และ key นี้ key ใหม่จะแสดงครั้งเดียว
+- login ด้วยอีเมลและรหัสผ่าน: เก็บรหัสด้วย scrypt (ไม่ใช้ dependency เพิ่ม) cookie `admin_session` เป็น `HttpOnly`, `SameSite=Strict` และ `Secure` บน production เก็บเฉพาะ SHA-256 ของ token ในตาราง `AdminSession` หมดอายุ 12 ชม. ล็อกชั่วคราวหลังผิดครบ 5 ครั้งต่ออีเมล+IP ใน 15 นาที (เก็บในหน่วยความจำ)
 - admin key ตัวแรกสร้างด้วยสคริปต์ `npm run key:create` (ดู README)
 
 ## 4. การรับข่าวเข้า (Ingest)
@@ -221,7 +221,7 @@ draft → approved → published
 | `ConsumerCategory` | หมวดที่แต่ละ consumer เข้าถึงได้ |
 | `WebhookSubscription` | endpoint ที่สมัครรับข่าว ตามหมวด |
 | `WebhookDelivery` | บันทึกการส่ง webhook และการลองใหม่ |
-| `Admin` | บัญชีแอดมิน (ใช้คู่กับ admin API key; หน้า login จะมาในเฟส 2) |
+| `Admin` | บัญชีแอดมิน มีบทบาท `role` (owner/admin/editor/viewer) และ `passwordHash` (null = ใช้ได้เฉพาะ API key) |
 | `AuditLog` | บันทึกว่าใครทำอะไรเมื่อไหร่ |
 
 ชื่อตารางเป็น PascalCase เอกพจน์ เพราะ Prisma model ไม่มี `@@map` (ดู `api/prisma/migrations/20261202080533_init/migration.sql`) รายละเอียดคอลัมน์อยู่ใน `api/prisma/schema.prisma`
@@ -251,4 +251,4 @@ draft → approved → published
 - ไม่มี endpoint ลบ webhook subscription และไม่มี endpoint ลบ consumer หรือ agent
 - ความล้มเหลวของ ingest ยังไม่ถูกบันทึกเป็นตัวเลข (หน้า dashboard แสดง `—`)
 - หน้าตั้งค่าและผู้ใช้ (`settings`, `users`) ยังไม่ทำ
-- การ login ด้วยอีเมลรหัสผ่านและบทบาทหลายระดับ เป็นงานเฟส 2
+- login ด้วยอีเมลรหัสผ่านและบทบาทหลายระดับ: เขียนโค้ดแล้ว ยังไม่ได้ migrate ฐานข้อมูลจริงและยังไม่ deploy (ดู migration `20261204035000_admin_login`)

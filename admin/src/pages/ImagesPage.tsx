@@ -1,4 +1,4 @@
-import { useTranslation } from "react-i18next";
+﻿import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
 import { LoadMore } from "../components/admin/LoadMore";
@@ -7,12 +7,12 @@ import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { Card, Skeleton } from "../components/ui";
 import { formatBytes } from "../lib/format";
-import { useHasApiKey, useImages } from "../lib/queries";
+import { useHasAccess, useImages } from "../lib/queries";
 
 /** รูปภาพ (สเปก §6.2): รูปที่ดาวน์โหลดและแปลงแล้ว — โหลดผ่าน API key (ProtectedImage) */
 export function ImagesPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const images = useImages();
   const rows = images.data?.pages.flatMap((p) => p.items) ?? [];
 

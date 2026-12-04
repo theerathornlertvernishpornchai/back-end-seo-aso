@@ -37,6 +37,55 @@ export function canMergeBody(status: StoryStatus): boolean {
   return status === "draft";
 }
 
+export type MetadataField = "summary" | "tags";
+
+export interface MetadataFillPlan {
+  /** ค่าที่จะเขียนลง story (มีเฉพาะช่องที่ว่างอยู่จริง) */
+  data: { summary?: string; tags?: string[] };
+  updated: MetadataField[];
+  skipped: { field: MetadataField; reason: "already_set" }[];
+}
+
+/**
+ * วางแผนเติมสรุป/แท็กให้ story: เติมเฉพาะช่องที่ยังว่าง ไม่เขียนทับค่าที่มีอยู่แล้ว
+ * (กันบอทเขียนทับสิ่งที่คนในแอดมินแก้ไว้) แท็กที่ซ้ำกันเองถูกตัดออก
+ */
+export function planMetadataFill(
+  current: { summary: string | null; tags: unknown },
+  input: { summary?: string; tags?: string[] },
+): MetadataFillPlan {
+  const plan: MetadataFillPlan = { data: {}, updated: [], skipped: [] };
+
+  if (input.summary !== undefined) {
+    if ((current.summary ?? "").trim() === "") {
+      plan.data.summary = input.summary;
+      plan.updated.push("summary");
+    } else {
+      plan.skipped.push({ field: "summary", reason: "already_set" });
+    }
+  }
+
+  if (input.tags !== undefined) {
+    const existing = Array.isArray(current.tags) ? current.tags.filter((t) => typeof t === "string" && t.trim() !== "") : [];
+    if (existing.length === 0) {
+      const seen = new Set<string>();
+      const tags: string[] = [];
+      for (const tag of input.tags) {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tags.push(tag);
+      }
+      plan.data.tags = tags;
+      plan.updated.push("tags");
+    } else {
+      plan.skipped.push({ field: "tags", reason: "already_set" });
+    }
+  }
+
+  return plan;
+}
+
 /** ต่อท้ายเนื้อหาจากแหล่งใหม่ โดยไม่ซ้ำกับที่มีอยู่ (ตรวจจากข้อความบางส่วนของต้นฉบับ) */
 export function mergeBody(existing: string, incoming: string, sourceName: string): string {
   const probe = incoming.trim().slice(0, 200);

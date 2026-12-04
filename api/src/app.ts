@@ -6,6 +6,9 @@ import { registerIngestRoutes } from "./routes/ingest.js";
 import { registerConsumerRoutes } from "./routes/consumer.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { registerAdminReadRoutes } from "./routes/admin-read.js";
+import { registerAdminUserRoutes } from "./routes/admin-users.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerDeployRoutes } from "./routes/deploy.js";
 import { prisma } from "./db.js";
 
 export interface AppDeps {
@@ -17,7 +20,7 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
-      redact: ["req.headers['x-api-key']", "req.headers.authorization"],
+      redact: ["req.headers['x-api-key']", "req.headers.authorization", "req.headers.cookie"],
     },
     bodyLimit: 2 * 1024 * 1024,
   });
@@ -56,8 +59,11 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
 
   registerIngestRoutes(app, { env, storage });
   registerConsumerRoutes(app, { env, storage });
-  registerAdminRoutes(app, { env });
+  registerAdminRoutes(app, { env, storage });
   registerAdminReadRoutes(app, { env });
+  registerAuthRoutes(app, { env });
+  registerAdminUserRoutes(app);
+  registerDeployRoutes(app, { env });
 
   return app;
 }

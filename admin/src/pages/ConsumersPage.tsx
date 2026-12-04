@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PencilLine, Plus } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
@@ -9,13 +9,13 @@ import { ApiError } from "../lib/api";
 import { Button, Card, Dialog, Field, Input, Skeleton } from "../components/ui";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useCategories, useConsumers, useCreateConsumer, useHasApiKey, useSetConsumerCategories } from "../lib/queries";
+import { useCategories, useConsumers, useCreateConsumer, useHasAccess, useSetConsumerCategories } from "../lib/queries";
 import type { ConsumerDto } from "../lib/types";
 
 /** Consumers (สเปก §6.2): รายการ + สร้าง + กำหนดหมวดที่อ่านได้ */
 export function ConsumersPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const role = useCurrentRole();
   const canCreate = can(role, "consumer.create");
   const canSetCats = can(role, "consumer.set_categories");

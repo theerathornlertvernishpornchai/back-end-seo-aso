@@ -1,16 +1,16 @@
-import { useTranslation } from "react-i18next";
+﻿import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
 import { DeliveriesTable } from "../components/admin/DeliveriesTable";
 import { NeedApiKey, PendingApi } from "../components/admin/states";
 import { UrlTabs } from "../components/admin/UrlControls";
 import { Card } from "../components/ui";
-import { useHasApiKey } from "../lib/queries";
+import { useHasAccess } from "../lib/queries";
 
 /** Failed & Retry: แท็บ ingest/รูป ยังไม่มี API — แท็บ webhook ใช้ delivery ที่ล้มเหลวได้จริง */
 export function FailedPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const active = tab === "ingest" || tab === "images" ? tab : "webhook";

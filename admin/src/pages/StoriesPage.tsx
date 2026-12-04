@@ -1,11 +1,11 @@
-import { useTranslation } from "react-i18next";
+﻿import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { UrlFilter } from "../components/admin/UrlControls";
 import { Card, Skeleton } from "../components/ui";
-import { useHasApiKey, useStories } from "../lib/queries";
+import { useHasAccess, useStories } from "../lib/queries";
 import type { StoryStatus } from "../lib/types";
 
 const STATUSES: StoryStatus[] = ["draft", "approved", "published", "rejected"];
@@ -13,7 +13,7 @@ const STATUSES: StoryStatus[] = ["draft", "approved", "published", "rejected"];
 /** Stories — ทั้งหมด: กรองสถานะจาก URL (สเปก §6.2) */
 export function StoriesPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params] = useSearchParams();
   const status = STATUSES.find((s) => s === params.get("status"));
   const query = useStories(status, 50);

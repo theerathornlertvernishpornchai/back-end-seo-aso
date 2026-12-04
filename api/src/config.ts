@@ -16,6 +16,15 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  // ---- Server Deploy (ไม่ตั้ง = ปิดฟีเจอร์ส่วนที่ต้องใช้ความลับ) ----
+  /** กุญแจเข้ารหัส SSH key ของเซิร์ฟเวอร์ปลายทาง: base64 ของ 32 ไบต์ (openssl rand -base64 32) */
+  DEPLOY_SECRET_KEY: z.string().optional(),
+  /** Cloudflare API token สิทธิ์ Zone:Read + DNS:Edit เท่านั้น */
+  CLOUDFLARE_API_TOKEN: z.string().optional(),
+  DEPLOY_MAX_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
+  DEPLOY_MAX_UNPACKED_BYTES: z.coerce.number().int().positive().default(500 * 1024 * 1024),
+  DEPLOY_MAX_FILES: z.coerce.number().int().positive().default(20_000),
+  DEPLOY_TMP_DIR: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema> & {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
@@ -12,7 +12,7 @@ import { Badge, Button, Card, Dialog, Field, Input, Select, Skeleton } from "../
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useCategories, useConsumers, useCreateSubscription, useHasApiKey, useSubscriptions } from "../lib/queries";
+import { useCategories, useConsumers, useCreateSubscription, useHasAccess, useSubscriptions } from "../lib/queries";
 import type { CreatedSubscriptionDto, DeliveryStatus } from "../lib/types";
 import { ThaiTime } from "../components/admin/status";
 
@@ -20,7 +20,7 @@ const DELIVERY_STATUSES: DeliveryStatus[] = ["pending", "delivered", "failed"];
 
 export function WebhooksPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params] = useSearchParams();
   const tab = params.get("tab") === "subscriptions" ? "subscriptions" : "deliveries";
   const statusParam = params.get("status");

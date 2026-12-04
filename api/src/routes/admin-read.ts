@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
-import { requireRole } from "../auth.js";
+import { requireAdmin } from "../auth.js";
 import { notFound } from "../lib/errors.js";
 import { iso, parse } from "../lib/validate.js";
 import type { Env } from "../config.js";
@@ -12,7 +12,10 @@ import type { Env } from "../config.js";
  * ไม่ส่ง keyHash, secret ของ subscription หรือเนื้อหาของ payload ออกไป
  */
 
-const admin = { preHandler: requireRole("admin") };
+  const viewer = { preHandler: requireAdmin("viewer") };
+  const editor = { preHandler: requireAdmin("editor") };
+  const adminOnly = { preHandler: requireAdmin("admin") };
+  const owner = { preHandler: requireAdmin("owner") };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 
@@ -32,12 +35,12 @@ function nextCursor<T extends { id: number }>(rows: T[], limit: number): number 
 export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }) {
   // ---------- บอท / consumer / key / subscription ----------
 
-  app.get("/v1/admin/agents", admin, async () => {
+  app.get("/v1/admin/agents", adminOnly, async () => {
     const rows = await prisma.agent.findMany({ orderBy: { id: "asc" } });
     return rows.map((a) => ({ id: a.id, code: a.code, name: a.name, created_at: iso(a.createdAt) }));
   });
 
-  app.get("/v1/admin/consumers", admin, async () => {
+  app.get("/v1/admin/consumers", adminOnly, async () => {
     const rows = await prisma.consumer.findMany({
       orderBy: { id: "asc" },
       include: {
@@ -54,7 +57,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     }));
   });
 
-  app.get("/v1/admin/api-keys", admin, async (request) => {
+  app.get("/v1/admin/api-keys", owner, async (request) => {
     const q = parse(
       smallList.extend({ status: z.enum(["active", "revoked", "all"]).default("all") }),
       request.query,
@@ -89,7 +92,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     }));
   });
 
-  app.get("/v1/admin/webhook-subscriptions", admin, async (request) => {
+  app.get("/v1/admin/webhook-subscriptions", viewer, async (request) => {
     const q = parse(smallList, request.query);
     const subs = await prisma.webhookSubscription.findMany({
       orderBy: { id: "desc" },
@@ -128,7 +131,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
 
   // ---------- raw items / ingestion / รูป / audit ----------
 
-  app.get("/v1/admin/raw-items", admin, async (request) => {
+  app.get("/v1/admin/raw-items", viewer, async (request) => {
     const q = parse(
       cursorList.extend({
         agent_code: z.string().trim().min(1).max(64).optional(),
@@ -183,7 +186,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     };
   });
 
-  app.get<{ Params: { id: string } }>("/v1/admin/raw-items/:id", admin, async (request) => {
+  app.get<{ Params: { id: string } }>("/v1/admin/raw-items/:id", viewer, async (request) => {
     const id = Number(request.params.id);
     const r = await prisma.rawItem.findUnique({
       where: { id },
@@ -209,7 +212,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     };
   });
 
-  app.get("/v1/admin/images", admin, async (request) => {
+  app.get("/v1/admin/images", editor, async (request) => {
     const q = parse(cursorList, request.query);
     const rows = await prisma.image.findMany({
       where: q.cursor ? { id: { lt: q.cursor } } : {},
@@ -235,7 +238,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     };
   });
 
-  app.get("/v1/admin/audit-logs", admin, async (request) => {
+  app.get("/v1/admin/audit-logs", editor, async (request) => {
     const q = parse(
       cursorList.extend({
         entity_type: z.string().trim().min(1).max(32).optional(),
@@ -244,7 +247,11 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
       }),
       request.query,
     );
+    const auth = request.auth!;
+    // editor เห็นเฉพาะรายการที่ตัวเองทำ (สเปก §4.3 "ของตัวเอง")
+    const ownOnly = auth.adminRole === "editor" && auth.adminId !== null;
     const where: Prisma.AuditLogWhereInput = {
+      ...(ownOnly ? { actorAdminId: auth.adminId } : {}),
       ...(q.cursor ? { id: { lt: q.cursor } } : {}),
       ...(q.entity_type ? { entityType: q.entity_type } : {}),
       ...(q.action ? { action: q.action } : {}),
@@ -254,13 +261,14 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
       where,
       orderBy: { id: "desc" },
       take: q.limit,
-      include: { actor: { select: { name: true } } },
+      include: { actor: { select: { name: true } }, actorAdmin: { select: { name: true } } },
     });
     return {
       items: rows.map((a) => ({
         id: a.id,
         actor_key_id: a.actorKeyId,
-        actor_name: a.actor?.name ?? null,
+        actor_admin_id: a.actorAdminId,
+        actor_name: a.actor?.name ?? a.actorAdmin?.name ?? null,
         action: a.action,
         entity_type: a.entityType,
         entity_id: a.entityId,
@@ -279,7 +287,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
    * - reviewQueue: story สถานะ draft
    * - failed / webhookFailures: delivery ที่ failed (ingest failure ไม่ได้เก็บไว้ จึงไม่รวม)
    */
-  app.get("/v1/admin/nav-counts", admin, async () => {
+  app.get("/v1/admin/nav-counts", viewer, async () => {
     const [rawPending, reviewQueue, webhookFailures] = await Promise.all([
       prisma.rawItem.count({ where: { story: { is: { status: "draft" } } } }),
       prisma.story.count({ where: { status: "draft" } }),
@@ -293,7 +301,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
     };
   });
 
-  app.get("/v1/admin/dashboard", admin, async (request) => {
+  app.get("/v1/admin/dashboard", viewer, async (request) => {
     const q = parse(z.object({ range: z.enum(["today", "7d"]).default("today") }), request.query);
     const now = Date.now();
     // "วันนี้" = เริ่มต้นวันตามเวลาไทย (UTC+7)
@@ -349,7 +357,7 @@ export function registerAdminReadRoutes(app: FastifyInstance, deps: { env: Env }
    * เกณฑ์ (ค่าเริ่มต้น ⚑ OPEN): webhook สำเร็จ < 90% จากอย่างน้อย 10 รายการใน 24 ชม.,
    * คิว retry ค้าง > 100, หรือบอทที่เคยมีอยู่ไม่ ingest เกิน 24 ชม.
    */
-  app.get("/v1/admin/health", admin, async (_request, reply) => {
+  app.get("/v1/admin/health", adminOnly, async (_request, reply) => {
     const thresholds = { webhook_success_min: 0.9, webhook_min_sample: 10, retry_backlog_max: 100, agent_silence_hours: 24 };
     try {
       await prisma.$queryRaw`SELECT 1`;

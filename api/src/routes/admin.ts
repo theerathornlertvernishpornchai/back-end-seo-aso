@@ -2,9 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Prisma, StoryStatus } from "@prisma/client";
 import { prisma, writeAudit, type Tx } from "../db.js";
-import { requireRole, generateApiKey } from "../auth.js";
+import { requireAdmin, generateApiKey, actorOf } from "../auth.js";
 import { conflict, notFound, unprocessable } from "../lib/errors.js";
 import { assertEditable, assertTransition, storyInclude, toStoryDto } from "../lib/stories.js";
+import type { ImageStorage } from "../lib/images.js";
+import { attachImagesToStory } from "../lib/story-images.js";
 import {
   dispatchDueDeliveries,
   enqueueStoryPublished,
@@ -68,6 +70,10 @@ const storyPatchBody = z
 
 const reasonBody = z.object({ reason: z.string().trim().max(1000).optional() }).default({});
 
+const addImagesBody = z.object({
+  image_urls: z.array(z.string().url().max(2048)).min(1).max(10),
+});
+
 const storyListQuery = z.object({
   status: z.enum(["draft", "approved", "published", "rejected"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -88,30 +94,33 @@ function parseIdParam(params: unknown): number {
   return parse(idParam, params).id;
 }
 
-export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
-  const admin = { preHandler: requireRole("admin") };
+export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env; storage: ImageStorage }) {
+  const viewer = { preHandler: requireAdmin("viewer") };
+  const editor = { preHandler: requireAdmin("editor") };
+  const adminOnly = { preHandler: requireAdmin("admin") };
+  const owner = { preHandler: requireAdmin("owner") };
   const base = deps.env.PUBLIC_BASE_URL;
 
   // ---------- หมวด / บอท / consumer ----------
 
-  app.post("/v1/admin/categories", admin, async (request, reply) => {
+  app.post("/v1/admin/categories", adminOnly, async (request, reply) => {
     const body = parse(categoryBody, request.body);
     const exists = await prisma.category.findUnique({ where: { code: body.code } });
     if (exists) throw conflict("duplicate_category", `category '${body.code}' already exists`);
     const category = await prisma.$transaction(async (tx) => {
       const c = await tx.category.create({ data: body });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "category.create", entityType: "category", entityId: c.id, detail: body });
+      await writeAudit(tx, { ...actorOf(request), action: "category.create", entityType: "category", entityId: c.id, detail: body });
       return c;
     });
     return reply.code(201).send(category);
   });
 
-  app.get("/v1/admin/categories", admin, async () => {
+  app.get("/v1/admin/categories", viewer, async () => {
     return prisma.category.findMany({ orderBy: { code: "asc" } });
   });
 
   // แก้ได้เฉพาะชื่อ — code ใช้อ้างอิงจาก ingest และ consumer จึงแก้ไม่ได้
-  app.patch<{ Params: { id: string } }>("/v1/admin/categories/:id", admin, async (request) => {
+  app.patch<{ Params: { id: string } }>("/v1/admin/categories/:id", adminOnly, async (request) => {
     const id = parseIdParam(request.params);
     const body = parse(categoryPatchBody, request.body);
     return prisma.$transaction(async (tx) => {
@@ -119,7 +128,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       if (!c) throw notFound("category");
       const updated = await tx.category.update({ where: { id }, data: { name: body.name } });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "category.update",
         entityType: "category",
         entityId: id,
@@ -130,7 +139,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
   });
 
   // ลบได้เมื่อไม่มีการอ้างอิงเลย มิฉะนั้นตอบ 409 พร้อมรายละเอียดการใช้งาน
-  app.delete<{ Params: { id: string } }>("/v1/admin/categories/:id", admin, async (request, reply) => {
+  app.delete<{ Params: { id: string } }>("/v1/admin/categories/:id", adminOnly, async (request, reply) => {
     const id = parseIdParam(request.params);
     await prisma.$transaction(async (tx) => {
       const c = await tx.category.findUnique({ where: { id } });
@@ -146,7 +155,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       }
       await tx.category.delete({ where: { id } });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "category.delete",
         entityType: "category",
         entityId: id,
@@ -156,30 +165,30 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     return reply.code(204).send();
   });
 
-  app.post("/v1/admin/agents", admin, async (request, reply) => {
+  app.post("/v1/admin/agents", adminOnly, async (request, reply) => {
     const body = parse(agentBody, request.body);
     const exists = await prisma.agent.findUnique({ where: { code: body.code } });
     if (exists) throw conflict("duplicate_agent", `agent '${body.code}' already exists`);
     const agent = await prisma.$transaction(async (tx) => {
       const a = await tx.agent.create({ data: body });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "agent.create", entityType: "agent", entityId: a.id, detail: body });
+      await writeAudit(tx, { ...actorOf(request), action: "agent.create", entityType: "agent", entityId: a.id, detail: body });
       return a;
     });
     return reply.code(201).send(agent);
   });
 
-  app.post("/v1/admin/consumers", admin, async (request, reply) => {
+  app.post("/v1/admin/consumers", adminOnly, async (request, reply) => {
     const body = parse(consumerBody, request.body);
     const consumer = await prisma.$transaction(async (tx) => {
       const c = await tx.consumer.create({ data: body });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "consumer.create", entityType: "consumer", entityId: c.id, detail: body });
+      await writeAudit(tx, { ...actorOf(request), action: "consumer.create", entityType: "consumer", entityId: c.id, detail: body });
       return c;
     });
     return reply.code(201).send(consumer);
   });
 
   // ตั้งชุดหมวดที่ consumer อ่านได้ (แทนที่ของเดิมทั้งหมด)
-  app.put<{ Params: { id: string } }>("/v1/admin/consumers/:id/categories", admin, async (request) => {
+  app.put<{ Params: { id: string } }>("/v1/admin/consumers/:id/categories", adminOnly, async (request) => {
     const consumerId = parseIdParam(request.params);
     const body = parse(consumerCategoriesBody, request.body);
     const consumer = await prisma.consumer.findUnique({ where: { id: consumerId } });
@@ -197,7 +206,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
         });
       }
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "consumer.set_categories",
         entityType: "consumer",
         entityId: consumerId,
@@ -210,7 +219,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
   // ---------- API keys ----------
 
   // คืน key แบบ plaintext ครั้งเดียว หลังจากนั้นเก็บเฉพาะ hash
-  app.post("/v1/admin/api-keys", admin, async (request, reply) => {
+  app.post("/v1/admin/api-keys", owner, async (request, reply) => {
     const body = parse(apiKeyBody, request.body);
 
     let agentId: number | null = null;
@@ -232,7 +241,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
         data: { name: body.name, role: body.role, keyHash: hash, agentId, consumerId },
       });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "api_key.create",
         entityType: "api_key",
         entityId: k.id,
@@ -249,7 +258,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     });
   });
 
-  app.post<{ Params: { id: string } }>("/v1/admin/api-keys/:id/revoke", admin, async (request) => {
+  app.post<{ Params: { id: string } }>("/v1/admin/api-keys/:id/revoke", owner, async (request) => {
     const id = parseIdParam(request.params);
     const key = await prisma.apiKey.findUnique({ where: { id } });
     if (!key) throw notFound("api key");
@@ -257,14 +266,14 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     const revokedAt = new Date();
     await prisma.$transaction(async (tx) => {
       await tx.apiKey.update({ where: { id }, data: { revokedAt } });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "api_key.revoke", entityType: "api_key", entityId: id });
+      await writeAudit(tx, { ...actorOf(request), action: "api_key.revoke", entityType: "api_key", entityId: id });
     });
     return { id, revoked_at: revokedAt.toISOString() };
   });
 
   // ---------- webhook ----------
 
-  app.post("/v1/admin/webhook-subscriptions", admin, async (request, reply) => {
+  app.post("/v1/admin/webhook-subscriptions", adminOnly, async (request, reply) => {
     const body = parse(subscriptionBody, request.body);
     if (!isUrlAllowed(body.url, deps.env.webhookAllowedDomains)) {
       throw unprocessable("url host is not in WEBHOOK_ALLOWED_DOMAINS (or must be https)");
@@ -280,7 +289,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
         data: { consumerId: consumer.id, categoryId: category.id, url: body.url, secret },
       });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "webhook_subscription.create",
         entityType: "webhook_subscription",
         entityId: s.id,
@@ -298,7 +307,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     });
   });
 
-  app.get("/v1/admin/webhook-deliveries", admin, async (request) => {
+  app.get("/v1/admin/webhook-deliveries", viewer, async (request) => {
     const q = parse(
       z.object({
         status: z.enum(["pending", "delivered", "failed"]).optional(),
@@ -324,7 +333,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     }));
   });
 
-  app.post<{ Params: { id: string } }>("/v1/admin/webhook-deliveries/:id/retry", admin, async (request) => {
+  app.post<{ Params: { id: string } }>("/v1/admin/webhook-deliveries/:id/retry", adminOnly, async (request) => {
     const id = parseIdParam(request.params);
     const d = await prisma.webhookDelivery.findUnique({ where: { id } });
     if (!d) throw notFound("delivery");
@@ -334,7 +343,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
         where: { id },
         data: { status: "pending", attempts: 0, nextAttemptAt: new Date(), lastError: null },
       });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "webhook_delivery.retry", entityType: "webhook_delivery", entityId: id });
+      await writeAudit(tx, { ...actorOf(request), action: "webhook_delivery.retry", entityType: "webhook_delivery", entityId: id });
     });
     // ส่งทันทีหนึ่งรอบ (best-effort) — รอบปกติจะหยิบไปส่งต่ออยู่แล้ว
     dispatchDueDeliveries(deps.env.webhookAllowedDomains).catch(() => undefined);
@@ -343,7 +352,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
 
   // ---------- ข่าว (review) ----------
 
-  app.get("/v1/admin/stories", admin, async (request) => {
+  app.get("/v1/admin/stories", viewer, async (request) => {
     const q = parse(storyListQuery, request.query);
     const stories = await prisma.story.findMany({
       where: q.status ? { status: q.status } : {},
@@ -354,7 +363,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     return stories.map((s) => toStoryDto(s, base));
   });
 
-  app.get<{ Params: { id: string } }>("/v1/admin/stories/:id", admin, async (request) => {
+  app.get<{ Params: { id: string } }>("/v1/admin/stories/:id", viewer, async (request) => {
     const id = parseIdParam(request.params);
     const story = await prisma.story.findUnique({
       where: { id },
@@ -395,7 +404,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
   });
 
   // แก้ได้เฉพาะตอนยังเป็น draft
-  app.patch<{ Params: { id: string } }>("/v1/admin/stories/:id", admin, async (request) => {
+  app.patch<{ Params: { id: string } }>("/v1/admin/stories/:id", editor, async (request) => {
     const id = parseIdParam(request.params);
     const patch = parse(storyPatchBody, request.body);
 
@@ -420,7 +429,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
 
       await tx.story.update({ where: { id }, data });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "story.update",
         entityType: "story",
         entityId: id,
@@ -430,21 +439,21 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
     });
   });
 
-  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/approve", admin, async (request) => {
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/approve", editor, async (request) => {
     const id = parseIdParam(request.params);
     return prisma.$transaction(async (tx) => {
       const current = await lockStory(tx, id);
       assertTransition(current.status, "approve");
       await tx.story.update({
         where: { id },
-        data: { status: "approved", approvedAt: new Date(), approvedByKeyId: request.auth!.keyId },
+        data: { status: "approved", approvedAt: new Date(), approvedByKeyId: request.auth!.keyId, approvedByAdminId: request.auth!.adminId },
       });
-      await writeAudit(tx, { actorKeyId: request.auth!.keyId, action: "story.approve", entityType: "story", entityId: id });
+      await writeAudit(tx, { ...actorOf(request), action: "story.approve", entityType: "story", entityId: id });
       return loadStoryDto(tx, id, base);
     });
   });
 
-  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/reject", admin, async (request) => {
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/reject", editor, async (request) => {
     const id = parseIdParam(request.params);
     const body = parse(reasonBody, request.body);
     return prisma.$transaction(async (tx) => {
@@ -452,7 +461,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       assertTransition(current.status, "reject");
       await tx.story.update({ where: { id }, data: { status: "rejected" } });
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "story.reject",
         entityType: "story",
         entityId: id,
@@ -463,7 +472,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
   });
 
   // เผยแพร่: ต้องอนุมัติก่อน และสร้าง webhook delivery ตามหมวด
-  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/publish", admin, async (request) => {
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/publish", editor, async (request) => {
     const id = parseIdParam(request.params);
     const allowed = deps.env.webhookAllowedDomains;
     return prisma.$transaction(async (tx) => {
@@ -480,7 +489,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
         allowed,
       );
       await writeAudit(tx, {
-        actorKeyId: request.auth!.keyId,
+        ...actorOf(request),
         action: "story.publish",
         entityType: "story",
         entityId: id,
@@ -488,6 +497,24 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env }) {
       });
       return { ...dto, webhook_deliveries_enqueued: enqueued };
     });
+  });
+
+  // เพิ่มรูปให้ story ที่ยังเป็น draft (ใช้กับข่าวเดิมที่เข้ามาโดยไม่มีรูป)
+  // ไม่ดาวน์โหลดซ้ำ: URL ที่ผูกแล้วถูกข้ามก่อนดาวน์โหลด, เนื้อไฟล์ซ้ำถูกข้ามหลังดาวน์โหลด
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/images", editor, async (request) => {
+    const id = parseIdParam(request.params);
+    const body = parse(addImagesBody, request.body);
+    const result = await attachImagesToStory({
+      storyId: id,
+      urls: body.image_urls,
+      storage: deps.storage,
+      maxBytes: deps.env.IMAGE_MAX_BYTES,
+      actor: { actorKeyId: request.auth!.keyId, actorAdminId: request.auth!.adminId },
+      action: "story.add_images",
+    });
+    const dto = await prisma.story.findUnique({ where: { id }, include: storyInclude });
+    if (!dto) throw notFound("story");
+    return { ...toStoryDto(dto, base), images_added: result.images_added, images_skipped: result.images_skipped, images_failed: result.images_failed };
   });
 }
 

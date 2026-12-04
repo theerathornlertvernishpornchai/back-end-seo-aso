@@ -136,7 +136,8 @@ export function registerConsumerRoutes(
     if (images.length === 0) throw notFound("image");
 
     let allowed = images.some((i) => i.story.status === "published");
-    if (!allowed && request.headers["x-api-key"]) {
+    if (!allowed) {
+      // ยอม API key หรือ session ของแอดมิน (cookie); ไม่มีทั้งคู่ก็ตอบ 404 เหมือนเดิม
       try {
         const auth = await authenticate(request as FastifyRequest);
         allowed = auth.role === "admin";
