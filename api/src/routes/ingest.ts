@@ -5,7 +5,7 @@ import { prisma, writeAudit } from "../db.js";
 import { requireRole } from "../auth.js";
 import { conflict, forbidden, notFound, unprocessable } from "../lib/errors.js";
 import { fetchAndStoreImages, type ImageFailure, type ImageStorage, type StoredImage } from "../lib/images.js";
-import { canMergeBody, findMatchingStory, mergeBody } from "../lib/stories.js";
+import { assertEditable, canMergeBody, findMatchingStory, mergeBody, planMetadataFill } from "../lib/stories.js";
 import { attachImagesToStory } from "../lib/story-images.js";
 import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
 import type { Env } from "../config.js";
@@ -32,7 +32,70 @@ export const ingestImagesSchema = z.object({
   image_urls: z.array(z.string().url().max(2048)).min(1).max(10),
 });
 
+export const ingestMetadataSchema = z
+  .object({
+    external_id: z.string().trim().min(1).max(191),
+    summary: z.string().trim().min(1).max(2000).optional(),
+    tags: z.array(z.string().trim().min(1).max(64)).min(1).max(20).optional(),
+  })
+  .refine((v) => v.summary !== undefined || v.tags !== undefined, {
+    message: "provide summary and/or tags",
+  });
+
 export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; storage: ImageStorage }) {
+  // เติมสรุป/แท็กให้ข่าวที่บอทนี้ส่งมาแล้ว (ระบุด้วย external_id เดิม) ใช้กับข่าวที่ยังเป็น draft เท่านั้น
+  // เติมเฉพาะช่องที่ยังว่าง ไม่เขียนทับค่าที่มีอยู่ (รวมถึงที่คนแก้ในแอดมิน) และไม่แตะ raw item ต้นฉบับ
+  app.post("/v1/ingest/metadata", { preHandler: requireRole("ingest") }, async (request, reply) => {
+    const auth = request.auth!;
+
+    const parsed = ingestMetadataSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw unprocessable(
+        "validation failed",
+        parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      );
+    }
+    const input = parsed.data;
+
+    const raw = await prisma.rawItem.findUnique({
+      where: { agentId_externalId: { agentId: auth.agentId!, externalId: input.external_id } },
+      select: { storyId: true },
+    });
+    if (!raw?.storyId) throw notFound("raw item");
+    const storyId = raw.storyId;
+
+    const result = await prisma.$transaction(async (tx) => {
+      // ล็อกแถวเพื่อไม่ให้ชนกับการอนุมัติ/แก้ไขในแอดมินที่เกิดพร้อมกัน
+      const rows = await tx.$queryRaw<{ status: StoryStatus }[]>`
+        SELECT status FROM Story WHERE id = ${storyId} FOR UPDATE
+      `;
+      const row = rows[0];
+      if (!row) throw notFound("story");
+      assertEditable(row.status);
+
+      const story = await tx.story.findUniqueOrThrow({
+        where: { id: storyId },
+        select: { summary: true, tags: true },
+      });
+      const plan = planMetadataFill(story, input);
+
+      if (plan.updated.length > 0) {
+        await tx.story.update({ where: { id: storyId }, data: plan.data });
+        await writeAudit(tx, {
+          actorKeyId: auth.keyId,
+          action: "ingest.fill_metadata",
+          entityType: "story",
+          entityId: storyId,
+          detail: { updated: plan.updated, skipped: plan.skipped.map((s) => s.field) },
+        });
+      }
+
+      return { story_id: storyId, story_status: row.status, updated: plan.updated, skipped: plan.skipped };
+    });
+
+    return reply.code(200).send(result);
+  });
+
   // เพิ่มรูปให้ข่าวที่บอทนี้ส่งมาแล้ว (ระบุด้วย external_id เดิม) ใช้กับข่าวที่ยังเป็น draft เท่านั้น
   // จำกัดให้แตะได้เฉพาะ story ที่มี raw item ของ agent นี้ จึงไม่กระทบข่าวของบอทอื่น
   app.post(

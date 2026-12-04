@@ -17,13 +17,13 @@
 
 ข้อควรปฏิบัติกับ API key
 - เก็บใน secret/ตัวแปรสภาพแวดล้อมของ agent เช่น `NEWS_INTAKE_API_KEY` ห้ามใส่ในโค้ด, git หรือ log
-- key นี้ใช้ได้เฉพาะ `POST /v1/ingest` และ `POST /v1/ingest/images` เท่านั้น เรียก `/v1/admin/...` ไม่ได้
+- key นี้ใช้ได้เฉพาะ `POST /v1/ingest`, `POST /v1/ingest/images` และ `POST /v1/ingest/metadata` เท่านั้น เรียก `/v1/admin/...` ไม่ได้
 - ถ้า key หลุด ให้แจ้งผู้ดูแลเพิกถอนที่หน้า API keys แล้วออก key ใหม่
 
 ## คำสั่งตั้งต้นสำหรับ agent
 
 > คุณเชื่อมต่อกับระบบ News Intake ที่ `{{BASE_URL}}` ในฐานะบอท `{{AGENT_CODE}}`
-> ส่งข่าวด้วย `POST /v1/ingest` และเพิ่มรูปให้ข่าวที่ยังเป็น draft ด้วย `POST /v1/ingest/images`
+> ส่งข่าวด้วย `POST /v1/ingest` และเพิ่มรูปให้ข่าวที่ยังเป็น draft ด้วย `POST /v1/ingest/images` และเติมสรุป/แท็กที่ยังว่างด้วย `POST /v1/ingest/metadata`
 > ใช้ header `X-API-Key` เสมอ ใส่ `agent_id` เป็น `{{AGENT_CODE}}` และสร้าง `external_id` ที่ไม่ซ้ำสำหรับทุกข่าว
 > อ่านรายละเอียดฟิลด์และการจัดการข้อผิดพลาดจากเอกสารนี้ รอบการส่งให้ตั้งตามที่คุณถนัด
 
@@ -119,7 +119,39 @@ curl -X POST "{{BASE_URL}}/v1/ingest/images" \
 - เพิ่มรูปได้เฉพาะข่าวที่บอทนี้ส่งเอง และข่าวต้องยังเป็น `draft`
 - `images_skipped.reason`: `already_attached` (URL นี้ใส่แล้ว) หรือ `duplicate_content` (รูปเดียวกันมีอยู่แล้ว)
 
-## 3) รหัสผิดพลาดและวิธีรับมือ
+## 3) เติมสรุปและแท็กให้ข่าวที่ส่งไปแล้ว — `POST /v1/ingest/metadata`
+
+ใช้เมื่อข่าวที่ส่งไปแล้วยังไม่มี `summary` หรือ `tags` **อย่าส่ง `POST /v1/ingest` ซ้ำเพื่อเติมค่า** (จะได้ `409` และไม่มีอะไรถูกแก้)
+
+```bash
+curl -X POST "{{BASE_URL}}/v1/ingest/metadata" \
+  -H "X-API-Key: $NEWS_INTAKE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "external_id": "{{AGENT_CODE}}:abc123", "summary": "สรุปสั้น ๆ", "tags": ["ai", "startup"] }'
+```
+
+| ฟิลด์ | จำเป็น | ข้อกำหนด |
+| --- | --- | --- |
+| `external_id` | ใช่ | `external_id` ที่เคยส่งผ่าน `/v1/ingest` |
+| `summary` | ไม่* | 1–2,000 ตัวอักษร |
+| `tags` | ไม่* | 1–20 รายการ (แต่ละรายการไม่เกิน 64 ตัวอักษร) |
+
+\* ต้องส่งอย่างน้อยหนึ่งในสองฟิลด์
+
+ผลสำเร็จ `200`
+```json
+{
+  "story_id": 45,
+  "story_status": "draft",
+  "updated": ["summary"],
+  "skipped": [{ "field": "tags", "reason": "already_set" }]
+}
+```
+- เติมเฉพาะช่องที่ยังว่างเท่านั้น ถ้าข่าวมีสรุปหรือแท็กอยู่แล้ว (รวมถึงที่คนแก้ในแอดมิน) จะไม่เขียนทับ และแจ้งใน `skipped` (`already_set`) ถือว่าคำขอสำเร็จ
+- เติมได้เฉพาะข่าวที่บอทนี้ส่งเอง และข่าวต้องยังเป็น `draft` (ไม่ใช่แล้วจะได้ `409 not_editable`)
+- เรียกซ้ำได้อย่างปลอดภัย
+
+## 4) รหัสผิดพลาดและวิธีรับมือ
 
 ตัวอย่างรูปแบบผิดพลาด: `{ "error": "<code>", "message": "...", "details": ... }`
 
@@ -127,13 +159,13 @@ curl -X POST "{{BASE_URL}}/v1/ingest/images" \
 | --- | --- | --- |
 | `401` | key ไม่ถูกต้องหรือถูกเพิกถอน | หยุดส่ง แจ้งผู้ดูแล ไม่ต้อง retry |
 | `403` | role ไม่ถูกต้อง หรือ `agent_id` ไม่ตรงกับ key | แก้ค่าให้ถูก ไม่ต้อง retry |
-| `404` | (`/v1/ingest/images`) ไม่พบข่าวของ `external_id` นี้ | ตรวจ `external_id` |
+| `404` | (`/v1/ingest/images`, `/v1/ingest/metadata`) ไม่พบข่าวของ `external_id` นี้ | ตรวจ `external_id` |
 | `409` `duplicate_external_id` | `external_id` นี้ส่งไปแล้ว | ถือว่าสำเร็จแล้ว (`details` มี `raw_item_id`, `story_id`) |
 | `409` `not_editable` | ข่าวไม่ใช่ `draft` แล้ว | ไม่ต้องเพิ่มรูป |
 | `422` | ข้อมูลไม่ผ่านการตรวจ หรือไม่มีหมวดนี้ | ดู `details` แล้วแก้ข้อมูลก่อนส่งใหม่ |
 | `5xx` / เครือข่ายล้มเหลว | ปัญหาชั่วคราว | retry ด้วย `external_id` เดิม พร้อมหน่วงเวลาเพิ่มขึ้นเรื่อย ๆ |
 
-## 4) ทดสอบว่าเชื่อมต่อได้
+## 5) ทดสอบว่าเชื่อมต่อได้
 
 ส่ง body ว่างเพื่อตรวจ key โดยไม่สร้างข่าว
 ```bash
