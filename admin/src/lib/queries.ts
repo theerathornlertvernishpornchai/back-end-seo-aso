@@ -67,7 +67,7 @@ export function useMe() {
 
 /** มีสิทธิ์เข้าหน้าแอดมินหรือไม่: มี API key ในแท็บ หรือ login แล้ว */
 export function useHasAccess(): boolean {
-  const hasKey = useHasAccess();
+  const hasKey = useHasApiKey();
   const me = useMe();
   return hasKey || !!me.data;
 }
