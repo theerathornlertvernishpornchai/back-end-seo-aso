@@ -44,7 +44,7 @@ export function ImageLightbox({ src, alt, onClose }: { src: string; alt: string;
       <img
         src={src}
         alt={alt}
-        className="relative max-h-full max-w-full rounded-md object-contain shadow-pop"
+        className="relative h-auto max-h-[90vh] w-[min(92vw,1600px)] rounded-md object-contain shadow-pop"
         onClick={onClose}
       />
     </div>,
