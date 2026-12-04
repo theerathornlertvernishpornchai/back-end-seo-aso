@@ -1,0 +1,115 @@
+name: Deploy
+
+# deploy ขึ้น SEO-2 เฉพาะเมื่อ push เข้า branch `deploy` หรือกดรันด้วยมือจาก branch `deploy`
+# งาน deploy ต้องผ่าน GitHub Environment `production` ที่ตั้ง required reviewer ไว้ก่อน
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# ห้ามยกเลิก deploy ที่กำลังทำงานอยู่ เพื่อไม่ให้สลับเวอร์ชันค้างกลางทาง
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: API typecheck, test และ build
+        working-directory: api
+        env:
+          DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/ci
+        run: |
+          set -euo pipefail
+          npm ci
+          npx prisma generate
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Admin build
+        working-directory: admin
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+
+      - name: สร้าง bundle
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/stage"
+          mkdir -p "$STAGE/api" "$STAGE/admin" bundle
+          cp -r api/dist api/prisma api/package.json api/package-lock.json "$STAGE/api/"
+          cp -r admin/dist "$STAGE/admin/"
+          tar -czf "bundle/news-intake-${GITHUB_SHA}.tar.gz" -C "$STAGE" .
+          # เขียนรายการไฟล์ลงไฟล์ก่อนค่อยตรวจ (ห้ามต่อ pipe เข้า head เพราะ pipefail ทำให้ tar ล้มด้วย SIGPIPE)
+          tar -tzf "bundle/news-intake-${GITHUB_SHA}.tar.gz" > "$RUNNER_TEMP/bundle-list.txt"
+          head -n 20 "$RUNNER_TEMP/bundle-list.txt"
+          for f in ./api/dist/src/index.js ./admin/dist/index.html ./api/package-lock.json ./api/prisma/schema.prisma; do
+            grep -qxF "$f" "$RUNNER_TEMP/bundle-list.txt" || { echo "bundle ขาดไฟล์ $f"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle
+          path: bundle/news-intake-${{ github.sha }}.tar.gz
+          retention-days: 14
+
+  deploy:
+    name: Deploy to SEO-2
+    needs: build
+    # 1) กันการรันจาก branch อื่นที่ตั้ง workflow_dispatch ไว้ — ขึ้น production ได้เฉพาะ branch deploy
+    # 2) สวิตช์ตัดการทำงาน: ต้องตั้ง repository variable DEPLOY_ENABLED=true เท่านั้นจึงจะ deploy
+    #    ตั้งหลังจากเพิ่ม secrets (SEO2_*) และตั้ง environment `production` พร้อม required reviewer แล้วเท่านั้น
+    #    ถ้ายังไม่ตั้ง งานนี้จะถูกข้ามและไม่ไปแตะ environment หรือ server
+    if: github.ref == 'refs/heads/deploy' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://bluedragon-th.xyz
+    env:
+      SHA: ${{ github.sha }}
+      SEO2_HOST: ${{ secrets.SEO2_HOST }}
+      SEO2_USER: ${{ secrets.SEO2_USER }}
+      SEO2_PORT: ${{ secrets.SEO2_PORT }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle
+          path: bundle
+
+      - name: เตรียม SSH (host key ต้องตรงกับที่ปักไว้ใน secret)
+        env:
+          SSH_KEY: ${{ secrets.SEO2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SEO2_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: ส่ง bundle ไปยัง server
+        run: |
+          set -euo pipefail
+          scp -P "${SEO2_PORT}" -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+            "bundle/news-intake-${SHA}.tar.gz" \
+            "${SEO2_USER}@${SEO2_HOST}:/tmp/news-intake-${SHA}.tar.gz"
+
+      - name: รัน deploy บน server
+        run: |
+          set -euo pipefail
+          ssh -p "${SEO2_PORT}" -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes "${SEO2_USER}@${SEO2_HOST}" \
+            "sudo -n /usr/local/bin/news-intake-deploy ${SHA} /tmp/news-intake-${SHA}.tar.gz; rc=\$?; rm -f /tmp/news-intake-${SHA}.tar.gz; exit \$rc"

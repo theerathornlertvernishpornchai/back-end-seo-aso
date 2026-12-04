@@ -1,4 +1,4 @@
-# news-intake-backend
+﻿# news-intake-backend
 
 ระบบหลังบ้านสำหรับรับข่าวจากแหล่งภายนอกผ่าน API แล้วส่งต่อไปยังผู้ใช้ภายนอก ทั้งแบบให้ดึงเอง (pull) และแบบผลักออกไป (webhook)
 
@@ -11,7 +11,7 @@
 - **รับเข้า:** `POST /v1/ingest` ให้บอทส่งข่าวเข้ามา
 - **ส่งออก:** pull API แยกตามหมวด (`GET /v1/feed`, `GET /v1/stories/:id`) พร้อม consumer API key ที่จำกัดหมวด และ webhook ที่ push ไปเฉพาะโดเมนใน allowlist
 - **อนุมัติข่าว:** ผ่าน API ของแอดมิน (`/v1/admin/...`) และหน้าหลังบ้านใน `admin/`
-- **หน้าแอดมิน (React + Vite ใน `admin/`):** มี UI และหน้าหลักแล้ว ใช้ admin API key ผ่านเมนูผู้ใช้ ส่วน login ด้วยอีเมลรหัสผ่านและบทบาทผู้ใช้หลายระดับยังเป็นเฟส 2
+- **หน้าแอดมิน (React + Vite ใน `admin/`):** มี UI และหน้าหลัก login ด้วยอีเมลรหัสผ่าน (บทบาท owner/admin/editor/viewer) หรือใช้ admin API key ก็ได้
 
 ## โครงสร้าง
 
@@ -40,7 +40,11 @@
    npm run prisma:deploy
    ```
    ตอนพัฒนาและต้องการสร้าง migration ใหม่ ใช้ `npm run prisma:migrate -- --name <ชื่อ>`
-6. สร้าง admin API key ตัวแรก (แสดงครั้งเดียว เก็บไว้ให้ดี)
+6. สร้างบัญชี owner คนแรก (ตั้งรหัสผ่านเอง อย่างน้อย 12 ตัวอักษร ระบบถามแบบไม่แสดงตัวอักษร)
+   ```bash
+   npm run admin:create -- --email owner@example.com --name "เจ้าของระบบ" --role owner
+   ```
+   ถ้าต้องการ admin API key ด้วย (แสดงครั้งเดียว เก็บไว้ให้ดี)
    ```bash
    npm run key:create -- --name "Local Admin" --email admin@local.test
    ```

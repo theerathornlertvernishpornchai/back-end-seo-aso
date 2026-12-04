@@ -1,4 +1,4 @@
-import { useTranslation } from "react-i18next";
+﻿import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
 import { LoadMore } from "../components/admin/LoadMore";
@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { ThaiTime } from "../components/admin/status";
 import { UrlFilter } from "../components/admin/UrlControls";
 import { Badge, Card, Skeleton } from "../components/ui";
-import { useAuditLogs, useHasApiKey, type AuditFilters } from "../lib/queries";
+import { useAuditLogs, useHasAccess, type AuditFilters } from "../lib/queries";
 import { detailText } from "../lib/format";
 
 const OUTCOMES = ["create", "merge"] as const;
@@ -23,7 +23,7 @@ const ACTION_BY_OUTCOME: Record<Outcome, string> = {
  */
 export function IngestionPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params] = useSearchParams();
   const outcomeParam = params.get("outcome");
   const outcome = OUTCOMES.find((o) => o === outcomeParam);

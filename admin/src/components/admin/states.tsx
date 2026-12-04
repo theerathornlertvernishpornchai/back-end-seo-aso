@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Inbox, KeyRound, LockKeyhole, RefreshCw, TriangleAlert } from "lucide-react";
@@ -36,17 +36,22 @@ export function PendingApi({ message }: { message: string }) {
   return <EmptyState icon={Inbox} title={message} description={t("common.notAvailableHint")} />;
 }
 
-/** ยังไม่ได้ตั้ง API key — ทุกหน้าที่เรียก API แอดมินใช้ร่วมกัน */
+/** ยังไม่ได้ login และไม่มี API key — ทุกหน้าที่เรียก API แอดมินใช้ร่วมกัน */
 export function NeedApiKey() {
   const { t } = useTranslation();
   return (
     <EmptyState
       icon={KeyRound}
-      title={t("common.apiKeyRequired")}
+      title={t("common.signInRequired")}
       action={
-        <Button variant="primary" onClick={requestApiKeyDialog}>
-          {t("common.setApiKey")}
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Link to="/admin/login" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-fg hover:brightness-110">
+            {t("common.signIn")}
+          </Link>
+          <Button variant="secondary" onClick={requestApiKeyDialog}>
+            {t("common.setApiKey")}
+          </Button>
+        </div>
       }
     />
   );

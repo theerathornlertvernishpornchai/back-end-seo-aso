@@ -1,4 +1,4 @@
-# admin — หลังบ้านแอดมิน (news-intake-backend)
+﻿# admin — หลังบ้านแอดมิน (news-intake-backend)
 
 UI shell และ page templates ตาม `admin-shell-spec.md` (v0.2) ทำด้วย Vite + React + TypeScript + Tailwind v4
 แยกจาก `api/` และไม่แก้ ingest, dedup, webhook, DB schema หรือ API contract
@@ -15,7 +15,7 @@ UI shell และ page templates ตาม `admin-shell-spec.md` (v0.2) ทำ�
 3. เปิด `http://localhost:5173/admin`
 4. กดเมนูผู้ใช้ (ไอคอนขวาบน) แล้ว "ตั้งค่า API key" กรอก admin key
    - key เก็บใน `sessionStorage` ของแท็บนั้นเท่านั้น หายเมื่อปิดแท็บ
-   - ต้องเป็น admin key ซึ่งสร้างด้วย `npm run key:create` ใน `api/` (API สร้าง admin key ผ่าน HTTP ไม่ได้)
+   - ล็อกอินด้วยอีเมลและรหัสผ่านของแอดมิน หรือใช้ admin key (`npm run key:create` ใน `api/`; API สร้าง admin key ผ่าน HTTP ไม่ได้)
 
 Vite proxy `/v1`, `/health`, `/storage` ไปที่ `API_ORIGIN` (ค่าเริ่มต้น `http://127.0.0.1:3000`) จึงไม่ต้องเปิด CORS ฝั่ง API
 
@@ -75,7 +75,7 @@ badge บน sidebar และ topbar ใช้ `GET /v1/admin/nav-counts`: `rev
 
 ## ยังไม่ได้ทำ / ข้อจำกัด
 - ค้นหา ⌘K ค้นได้เฉพาะเมนู ยังไม่รวม story และ raw item
-- ยังไม่มีระบบ login และ role จริง (`lib/admin/role.ts`) ทุกเมนูและปุ่มจึงแสดงอยู่
+- บทบาทมาจาก `GET /v1/auth/me` (`lib/admin/role.ts`) ระหว่างยังโหลดทุกเมนูแสดงอยู่ชั่วคราว การตรวจสิทธิ์จริงอยู่ที่ API
 - ไม่มี endpoint ลบ webhook subscription (ไม่อยู่ในขอบเขตที่สั่ง)
 - ข่าวที่รวมเข้า story ที่ approved/published ไม่แก้ body และไม่ผูกรูปใหม่แล้ว (ดู SPEC ข้อ 5) story ที่ถูกรวมก่อนหน้านี้ยังมีเนื้อหาที่ต่อท้ายไว้และรูปที่ผูกไว้
 - รายการ admin ส่วนใหญ่ใช้ `limit` ไม่ใช่ cursor (ยกเว้น raw items, ingestion, รูป, audit)

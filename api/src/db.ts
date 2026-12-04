@@ -8,6 +8,7 @@ export async function writeAudit(
   db: Pick<PrismaClient, "auditLog"> | Tx,
   params: {
     actorKeyId: number | null;
+    actorAdminId?: number | null;
     action: string;
     entityType: string;
     entityId: number;
@@ -17,6 +18,7 @@ export async function writeAudit(
   await db.auditLog.create({
     data: {
       actorKeyId: params.actorKeyId,
+      actorAdminId: params.actorAdminId ?? null,
       action: params.action,
       entityType: params.entityType,
       entityId: params.entityId,

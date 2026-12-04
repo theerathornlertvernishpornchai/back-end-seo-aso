@@ -22,10 +22,12 @@ if (!values.name || !values.email) {
   process.exit(1);
 }
 
+// key:create ออก key ระดับ owner (เท่ากับพฤติกรรมเดิม) — แอดมินที่สร้างใหม่ได้ role owner
+// ส่วนการเปลี่ยน role ของแอดมินที่มีอยู่แล้วทำจากหน้า ผู้ใช้ & บทบาท ไม่ใช่ที่นี่
 const admin = await prisma.admin.upsert({
   where: { email: values.email },
   update: { name: values.name },
-  create: { name: values.name, email: values.email },
+  create: { name: values.name, email: values.email, role: "owner" },
 });
 
 const { plaintext, hash } = generateApiKey();

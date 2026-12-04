@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Newspaper,
   PlugZap,
+  Rocket,
   ScrollText,
   Settings,
   Tags,
@@ -82,6 +83,7 @@ export const NAV: NavGroup[] = [
       { key: "users", href: "/admin/users", icon: Users },
       { key: "auditLogs", href: "/admin/audit-logs", icon: ScrollText },
       { key: "health", href: "/admin/health", icon: Activity },
+      { key: "deploy", href: "/admin/deploy", icon: Rocket },
     ],
   },
 ];
@@ -108,6 +110,7 @@ export const NAV_VISIBILITY: Record<string, Role[]> = {
   settings: ["owner", "admin"],
   users: ["owner", "admin"],
   apiKeys: ["owner"],
+  deploy: ["owner", "admin"],
 };
 
 /** role เป็น undefined (ยังไม่มีระบบ login) = แสดงทุกเมนู */

@@ -22,7 +22,10 @@ const MIN_ROLE: Record<string, Role> = {
   "consumer.set_categories": "admin",
   "subscription.create": "admin",
   "api_key.manage": "owner",
+  "user.manage": "owner",
   "settings.edit": "admin",
+  "deploy.run": "admin",
+  "deploy.target": "owner",
 };
 
 /** role เป็น undefined = อนุญาต (ยังไม่มีระบบบทบาท) */
