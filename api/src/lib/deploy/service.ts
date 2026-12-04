@@ -9,6 +9,7 @@ import { extractPlanned, listZip } from "./archive.js";
 import { openSsh, sftpMkdirp, sftpPut, shQuote, type ExecResult, type SshSession, type SshTargetConfig } from "./ssh.js";
 import { deleteDnsRecordIfOurs } from "./cloudflare.js";
 import { parseHelperStatus } from "./health.js";
+import { parseNginxServerNames, type ServerDomainEntry } from "./scan.js";
 import { planArchive } from "./validate.js";
 
 /** ค่าคงที่ฝั่งเซิร์ฟเวอร์ปลายทาง — ต้องตรงกับ deploy/target/site-deploy.sh */
@@ -73,6 +74,20 @@ export async function probeTarget(
       helper_output: res.code === 0 ? res.stdout.trim() : helperMessage(res),
       pinned,
     };
+  } finally {
+    session.close();
+  }
+}
+
+/**
+ * อ่านชื่อโดเมนทั้งหมดที่ nginx บนเซิร์ฟเวอร์ประกาศไว้ (อ่านอย่างเดียว ใช้ user deploy ได้โดยไม่ต้อง sudo)
+ * คำสั่งเป็นค่าคงที่ ไม่มี input จากผู้ใช้เข้าไปในคำสั่ง
+ */
+export async function scanServerDomains(target: DeployTarget, env: Env): Promise<ServerDomainEntry[]> {
+  const session = await openSsh(sshConfigFor(target, env, "pinned"));
+  try {
+    const res = await session.exec("grep -RHoE 'server_name[^;]*;' /etc/nginx 2>/dev/null; true", 60_000);
+    return parseNginxServerNames(res.stdout);
   } finally {
     session.close();
   }

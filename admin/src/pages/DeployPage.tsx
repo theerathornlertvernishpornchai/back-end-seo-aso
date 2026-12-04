@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, Power, PowerOff, Rocket, RotateCcw, ServerCog, ShieldCheck, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Power, PowerOff, Rocket, RotateCcw, Search, ServerCog, ShieldCheck, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
 import { ConfirmDialog } from "../components/admin/ConfirmDialog";
 import { useToast } from "../components/admin/toast";
 import { ThaiTime } from "../components/admin/status";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { DropZone } from "../components/admin/deploy/DropZone";
-import { AddTargetDialog, CreateSiteDialog, DeleteSiteDialog, VerifyTargetDialog } from "../components/admin/deploy/dialogs";
+import { AddTargetDialog, CreateSiteDialog, DeleteSiteDialog, ServerScanDialog, VerifyTargetDialog } from "../components/admin/deploy/dialogs";
 import { SiteHealthPanel, SiteStatusCell } from "../components/admin/deploy/health";
 import { Badge, Button, Card, CardHeader, Dialog, Field, Select, Skeleton } from "../components/ui";
 import { can } from "../lib/admin/permissions";
@@ -70,6 +70,7 @@ export function DeployPage() {
   const [rollbackRelease, setRollbackRelease] = useState<string | null>(null);
   const [addingTarget, setAddingTarget] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [creatingSite, setCreatingSite] = useState(false);
   const [deleting, setDeleting] = useState<DeploySiteDto | null>(null);
 
@@ -210,6 +211,14 @@ export function DeployPage() {
                     </span>
                     <span className="text-xs text-muted">{t("page.deploy.target.sites", { count: target.sites_count })}</span>
                   </div>
+                  {target.verified && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" className="h-8 px-3 text-xs" onClick={() => setScanning(true)}>
+                        <Search className="size-3.5" aria-hidden />
+                        {t("page.deploy.scan.button")}
+                      </Button>
+                    </div>
+                  )}
                   {canManageTargets ? (
                     <div className="flex flex-wrap gap-2">
                       <Button variant={target.verified ? "secondary" : "primary"} className="h-8 px-3 text-xs" onClick={() => setVerifying(true)}>
@@ -528,6 +537,7 @@ export function DeployPage() {
         />
       )}
       {verifying && target && <VerifyTargetDialog target={target} onClose={() => setVerifying(false)} />}
+      {scanning && target && <ServerScanDialog target={target} onClose={() => setScanning(false)} />}
       {creatingSite && target && (
         <CreateSiteDialog
           target={target}

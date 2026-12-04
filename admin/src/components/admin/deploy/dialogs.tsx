@@ -12,6 +12,7 @@ import {
   useDeployZones,
   useDomainCheck,
   usePatchDeployTarget,
+  useScanDeployTarget,
   useSiteStatus,
   useTestDeployTarget,
 } from "../../../lib/queries";
@@ -291,6 +292,79 @@ export function VerifyTargetDialog({ target, onClose }: { target: DeployTargetDt
 
 // ---------- สร้างไซต์ ----------
 
+/** รายการโดเมนบน nginx ของเซิร์ฟเวอร์: แยกว่าอันไหนระบบนี้จัดการ และอันไหนเป็นของเดิมที่ห้ามทับ */
+export function ServerScanDialog({ target, onClose }: { target: DeployTargetDto; onClose: () => void }) {
+  const { t } = useTranslation();
+  const scan = useScanDeployTarget();
+  const { mutate } = scan;
+  useEffect(() => {
+    mutate(target.id);
+  }, [mutate, target.id]);
+
+  const rows = scan.data?.entries ?? [];
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      width="max-w-2xl"
+      title={t("page.deploy.scan.title", { name: target.name })}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" onClick={() => mutate(target.id)} loading={scan.isPending}>
+            {t("page.deploy.scan.rescan")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{t("page.deploy.scan.intro")}</p>
+        {scan.isError && (
+          <p role="alert" className="rounded-md border border-danger p-3 text-sm text-danger">
+            {t("page.deploy.scan.failed", { message: messageOf(scan.error, t("common.unknownError")) })}
+          </p>
+        )}
+        {scan.data && (
+          <p className="text-xs text-muted">
+            {t("page.deploy.scan.count", { count: scan.data.count })} · {t("page.deploy.scan.scannedAt", { time: new Date(scan.data.scanned_at).toLocaleTimeString() })}
+          </p>
+        )}
+        {scan.isSuccess && rows.length === 0 && <p className="text-sm text-muted">{t("page.deploy.scan.empty")}</p>}
+        {rows.length > 0 && (
+          <div className="overflow-x-auto rounded-md border border-line">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-surface text-xs text-muted">
+                <tr>
+                  <th className="px-3 py-2 font-medium">{t("page.deploy.scan.columns.domain")}</th>
+                  <th className="px-3 py-2 font-medium">{t("page.deploy.scan.columns.file")}</th>
+                  <th className="px-3 py-2 font-medium">{t("page.deploy.scan.columns.kind")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={`${r.domain}|${r.file}`} className="border-t border-line">
+                    <td className="px-3 py-2 font-mono text-xs">{r.domain}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-muted">{r.file}</td>
+                    <td className="px-3 py-2">
+                      {r.kind === "managed" ? (
+                        <Badge tone="success">{t("page.deploy.scan.kind.managed")}</Badge>
+                      ) : (
+                        <Badge tone="warning">{t("page.deploy.scan.kind.external")}</Badge>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 export function CreateSiteDialog({
   target,
   config,
@@ -338,12 +412,16 @@ export function CreateSiteDialog({
   const checking = domainReady && (!settled || check.isFetching);
   const usedBy = domainReady && settled ? (check.data?.used_by ?? null) : null;
   const dnsConflict = domainReady && settled && !!check.data?.dns?.conflict;
+  const onServer = domainReady && settled ? (check.data?.on_server ?? null) : null;
+  const serverClash = !!onServer && onServer.checked && onServer.conflicts.length > 0;
+  const serverUnknown = !!onServer && !onServer.checked;
   const usedStatus = useSiteStatus(usedBy?.id, false);
   // ยืนยัน "แทนที่" ผูกกับไซต์ที่ถูกใช้โดเมนอยู่ตอนนี้ — ถ้าโดเมนเปลี่ยนไปเป็นของไซต์อื่น ต้องยืนยันใหม่
   const [confirmedReplaceId, setConfirmedReplaceId] = useState<number | null>(null);
   const replace = !!usedBy && confirmedReplaceId === usedBy.id;
 
-  const blocked = checking || dnsConflict || (!!usedBy && !replace);
+  // nginx ของเซิร์ฟเวอร์ชนหรือตรวจไม่ได้ → ไม่ให้สร้าง (ตรงกับฝั่ง API ที่ fail closed)
+  const blocked = checking || dnsConflict || serverClash || serverUnknown || (!!usedBy && !replace);
   const valid = !Object.values(errors).some(Boolean);
 
   const submit = (e: FormEvent) => {
@@ -372,6 +450,8 @@ export function CreateSiteDialog({
             duplicate_name: t("page.deploy.site.errors.duplicateName"),
             duplicate_domain: t("page.deploy.site.errors.duplicateDomain"),
             dns_record_exists: t("page.deploy.site.errors.dnsExists"),
+            domain_in_use_on_server: t("page.deploy.site.errors.domainOnServer"),
+            server_scan_failed: t("page.deploy.site.errors.scanFailed"),
             no_free_port: t("page.deploy.site.errors.noPort"),
           };
           setServerError(known[code] ?? messageOf(err, t("common.unknownError")));
@@ -478,6 +558,21 @@ export function CreateSiteDialog({
             {t("page.deploy.site.dnsConflict", {
               records: check.data?.dns?.records.map((r) => `${r.type} ${r.content}`).join(", ") ?? "",
             })}
+          </p>
+        )}
+
+        {serverClash && onServer?.checked && (
+          <p role="alert" className="rounded-md border border-danger p-3 text-sm text-danger">
+            {t("page.deploy.site.onServerConflict", {
+              domain,
+              files: onServer.conflicts.map((c) => c.file.split("/").pop()).join(", "),
+            })}
+          </p>
+        )}
+
+        {serverUnknown && onServer && !onServer.checked && (
+          <p role="alert" className="rounded-md border border-danger p-3 text-sm text-danger">
+            {t("page.deploy.site.onServerUnknown", { message: onServer.error })}
           </p>
         )}
 

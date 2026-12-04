@@ -117,6 +117,21 @@ export interface DomainCheckDto {
     /** มี record อยู่แต่ชี้ที่อื่นและไม่ใช่ของระบบนี้ → จะไม่เขียนทับ */
     conflict: boolean;
   } | null;
+  /** nginx บนเซิร์ฟเวอร์ปลายทางประกาศโดเมนนี้อยู่แล้ว (ตรวจเมื่อส่ง target_id) */
+  on_server: { checked: true; conflicts: { domain: string; file: string }[] } | { checked: false; error: string } | null;
+}
+
+export interface ServerScanEntry {
+  domain: string;
+  file: string;
+  kind: "managed" | "external";
+  site: { id: number; name: string } | null;
+}
+
+export interface ServerScanDto {
+  scanned_at: string;
+  count: number;
+  entries: ServerScanEntry[];
 }
 
 export interface DeleteSiteResultDto {

@@ -15,8 +15,10 @@ import { encryptSecret, parseSecretKey } from "../lib/secretbox.js";
 import { listZip } from "../lib/deploy/archive.js";
 import { ensureDnsRecord, findDnsRecords, listZones, type CloudflareZone } from "../lib/deploy/cloudflare.js";
 import { probeHttp, siteState, type HttpProbe } from "../lib/deploy/health.js";
+import { findDomainConflicts, type ServerDomainEntry } from "../lib/deploy/scan.js";
 import {
   fetchServerStatus,
+  scanServerDomains,
   probeTarget,
   removeSite,
   rollbackSite,
@@ -206,6 +208,18 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
   const probeCache = new Map<number, { at: number; probe: HttpProbe }>();
   const PROBE_CACHE_MS = 10_000;
 
+  // ผลสแกน nginx ของเซิร์ฟเวอร์ (แคช 30 วินาทีสำหรับการพิมพ์โดเมน; การสร้างไซต์และปุ่มสแกนขอข้อมูลสดเสมอ)
+  const SCAN_TTL_MS = 30_000;
+  const scanCache = new Map<number, { at: number; entries: ServerDomainEntry[] }>();
+  async function scanTarget(target: TargetRow, fresh: boolean): Promise<ServerDomainEntry[]> {
+    requireSecretKey(env);
+    const hit = scanCache.get(target.id);
+    if (!fresh && hit && Date.now() - hit.at < SCAN_TTL_MS) return hit.entries;
+    const entries = await scanServerDomains(target, env);
+    scanCache.set(target.id, { at: Date.now(), entries });
+    return entries;
+  }
+
   // ---------- สถานะการตั้งค่า / Cloudflare ----------
 
   app.get("/v1/admin/deploy/config", adminOnly, async () => {
@@ -275,6 +289,37 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     return targetDto(updated, updated._count.sites);
   });
 
+  // สแกนโดเมนบน nginx ของเซิร์ฟเวอร์ แล้วบอกว่ารายการไหนจัดการโดยระบบนี้ และรายการไหนเป็นของเดิมที่อยู่บนเครื่อง
+  app.get<{ Params: { id: string } }>("/v1/admin/deploy/targets/:id/scan", adminOnly, async (request) => {
+    const id = parse(idParam, request.params).id;
+    const target = await prisma.deployTarget.findUnique({ where: { id } });
+    if (!target) throw notFound("server");
+    if (!target.hostFingerprint) throw conflict("host_not_verified", "confirm the server host key fingerprint before scanning");
+
+    const entries = await scanTarget(target, true);
+    const managed = await prisma.deploySite.findMany({
+      where: { targetId: id, domain: { not: null } },
+      select: { id: true, name: true, domain: true },
+    });
+    const byDomain = new Map(managed.map((m) => [m.domain!, m]));
+    const seen = new Set<string>();
+    const rows: { domain: string; file: string; kind: "managed" | "external"; site: { id: number; name: string } | null }[] = [];
+    for (const e of entries) {
+      const key = `${e.pattern}\u0000${e.file}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const site = byDomain.get(e.pattern) ?? null;
+      rows.push({
+        domain: e.pattern,
+        file: e.file,
+        kind: site ? "managed" : "external",
+        site: site ? { id: site.id, name: site.name } : null,
+      });
+    }
+    rows.sort((a, b) => a.domain.localeCompare(b.domain) || a.file.localeCompare(b.file));
+    return { scanned_at: new Date().toISOString(), count: rows.length, entries: rows };
+  });
+
   // ทดสอบเชื่อมต่อ: ยังไม่ยืนยัน → คืน fingerprint ให้ owner เทียบ แล้วเรียกซ้ำพร้อม confirm_fingerprint เพื่อบันทึก
   app.post<{ Params: { id: string } }>("/v1/admin/deploy/targets/:id/test", owner, async (request) => {
     requireSecretKey(env);
@@ -340,7 +385,7 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
   app.get("/v1/admin/deploy/domains/check", adminOnly, async (request) => {
     const q = parse(domainCheckQuery, request.query);
     const domain = normalizeDomain(q.domain);
-    if (!domain) return { domain: q.domain, valid: false, used_by: null, dns: null };
+    if (!domain) return { domain: q.domain, valid: false, used_by: null, dns: null, on_server: null };
 
     const used = await prisma.deploySite.findUnique({ where: { domain }, include: { target: { select: { name: true } } } });
     const usedBy = used
@@ -355,6 +400,24 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
         }
       : null;
 
+    // nginx บนเซิร์ฟเวอร์เป้าหมายประกาศโดเมนนี้อยู่แล้วหรือไม่ (ไม่นับไฟล์ของไซต์ที่กำลังถูกใช้โดเมนนี้บนเซิร์ฟเวอร์เดียวกัน)
+    let onServer: { checked: true; conflicts: { domain: string; file: string }[] } | { checked: false; error: string } | null = null;
+    if (q.target_id) {
+      const target = await prisma.deployTarget.findUnique({ where: { id: q.target_id } });
+      if (target) {
+        try {
+          const entries = await scanTarget(target, false);
+          const replacing = used && used.targetId === target.id ? { name: used.name } : null;
+          onServer = {
+            checked: true,
+            conflicts: findDomainConflicts(entries, domain, replacing).map((c) => ({ domain: c.pattern, file: c.file })),
+          };
+        } catch (err) {
+          onServer = { checked: false, error: err instanceof Error ? err.message : "scan failed" };
+        }
+      }
+    }
+
     let dns: {
       checked: true;
       records: { type: string; content: string; proxied: boolean }[];
@@ -365,7 +428,7 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
     if (q.zone_id && env.CLOUDFLARE_API_TOKEN) {
       const zone = (await zones()).find((z) => z.id === q.zone_id);
       if (!zone) throw unprocessable("unknown Cloudflare zone");
-      if (!domainInZone(domain, zone.name)) return { domain, valid: false, used_by: usedBy, dns: null };
+      if (!domainInZone(domain, zone.name)) return { domain, valid: false, used_by: usedBy, dns: null, on_server: onServer };
       const target = q.target_id ? await prisma.deployTarget.findUnique({ where: { id: q.target_id }, select: { publicIp: true } }) : null;
       const records = await findDnsRecords(env.CLOUDFLARE_API_TOKEN, zone.id, domain);
       const address = records.filter((r) => r.type === "A" || r.type === "AAAA");
@@ -379,7 +442,7 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
         conflict: records.length > 0 && !pointsToTarget && !owned,
       };
     }
-    return { domain, valid: true, used_by: usedBy, dns };
+    return { domain, valid: true, used_by: usedBy, dns, on_server: onServer };
   });
 
   // ลบไซต์ทั้งหมด (เซิร์ฟเวอร์ + DNS ที่เราสร้าง + ประวัติ) — ย้อนกลับไม่ได้
@@ -432,6 +495,23 @@ export function registerDeployRoutes(app: FastifyInstance, deps: { env: Env }) {
           });
         }
         replacing = existing;
+      }
+    }
+
+    // nginx บนเซิร์ฟเวอร์นี้ประกาศโดเมนนี้อยู่แล้ว (เว็บเดิมที่ระบบนี้ไม่ได้จัดการ) → ไม่สร้างทับ
+    // ตรวจไม่ได้ให้หยุดไว้ก่อน (fail closed) ไม่ปล่อยให้ผ่าน
+    if (domain) {
+      let entries: ServerDomainEntry[];
+      try {
+        entries = await scanTarget(target, true);
+      } catch (err) {
+        throw new HttpError(502, "server_scan_failed", `cannot read nginx on this server to check the domain: ${err instanceof Error ? err.message : "unknown error"}`);
+      }
+      const clashes = findDomainConflicts(entries, domain, replacing);
+      if (clashes.length > 0) {
+        throw conflict("domain_in_use_on_server", `${domain} is already served by nginx on this server`, {
+          files: [...new Set(clashes.map((c) => c.file))],
+        });
       }
     }
 

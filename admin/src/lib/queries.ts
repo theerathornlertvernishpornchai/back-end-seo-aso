@@ -15,6 +15,7 @@ import type {
   DeployConfigDto,
   DeploymentDto,
   DomainCheckDto,
+  ServerScanDto,
   SiteStatusDto,
   DeploySiteDto,
   DeployStatus,
@@ -539,6 +540,13 @@ export function useTestDeployTarget() {
     mutationFn: ({ id, confirm_fingerprint }: { id: number; confirm_fingerprint?: string }) =>
       apiFetch<ProbeDto>(`/v1/admin/deploy/targets/${id}/test`, { method: "POST", json: confirm_fingerprint ? { confirm_fingerprint } : {} }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["deploy-targets"] }),
+  });
+}
+
+/** สแกนโดเมนบน nginx ของเซิร์ฟเวอร์ (อ่านอย่างเดียว ขอข้อมูลสดทุกครั้งที่กด) */
+export function useScanDeployTarget() {
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<ServerScanDto>(`/v1/admin/deploy/targets/${id}/scan`),
   });
 }
 
