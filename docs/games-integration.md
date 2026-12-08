@@ -178,6 +178,17 @@ for (const name of local) {
 - เกมเป็นโค้ด JavaScript ของทีมพัฒนาเกม ควรเสิร์ฟจาก domain หรือ subdomain แยกจากเว็บหลัก หรือฝังใน iframe ที่มี `sandbox` ตามความเหมาะสม
 - ไฟล์ `.sha256` ในโฟลเดอร์เกมเป็นไฟล์สาธารณะ ไม่มีข้อมูลลับ
 
+## ข่าวเกม / SEO (ไม่ต้องเขียนเองบนเว็บ)
+
+ถ้าต้องการหัวข้อ รูป และเนื้อหาประกอบเกม ให้บอท/AI ส่งเข้า News Intake ผ่าน `POST /v1/ingest` พร้อม `related_game_slug` แล้วแอดมินอนุมัติ+เผยแพร่ เว็บเกมดึงแยกด้วย:
+
+```bash
+curl "$NEWS_INTAKE_BASE_URL/v1/game-news?game=chicken-market-run" \
+  -H "X-API-Key: $NEWS_INTAKE_API_KEY"
+```
+
+แต่ละรายการมี `title`, `summary`, `body`, `images[]`, และ `related_game` (`slug`, `title`, `bundle_url`) — ใช้โชว์การ์ด/SEO ได้โดยไม่ยัดรวมกับ `/v1/games`
+
 ## Checklist ก่อนขึ้นจริง
 
 - [ ] ได้ `NEWS_INTAKE_BASE_URL` และ consumer key แล้ว
@@ -185,3 +196,4 @@ for (const name of local) {
 - [ ] ดาวน์โหลด zip แล้ว sha256 ตรงกับ `version.sha256`
 - [ ] เปิด `index.html` ของเกมในเบราว์เซอร์ได้ และโหลดรูป/เสียงได้ครบ
 - [ ] sync job รันซ้ำแล้วไม่ดาวน์โหลดซ้ำเมื่อเวอร์ชันไม่เปลี่ยน (ตอบ `304` หรือข้าม)
+- [ ] (ถ้าใช้ข่าวเกม) `GET /v1/game-news?game=<slug>` ตอบข่าวที่ผูกเกม

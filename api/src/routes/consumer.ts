@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireRole, authenticate } from "../auth.js";
 import { badRequest, forbidden, notFound } from "../lib/errors.js";
+import { GAME_SLUG_RE } from "../lib/games.js";
 import { storyInclude, toStoryDto } from "../lib/stories.js";
 import type { ImageStorage } from "../lib/images.js";
 import type { Env } from "../config.js";
@@ -13,6 +14,15 @@ const feedQuery = z.object({
   since: z.iso.datetime({ offset: true }).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const gameNewsQuery = feedQuery.extend({
+  /** กรองเฉพาะข่าวที่ผูกกับเกม slug นี้ */
+  game: z
+    .string()
+    .trim()
+    .regex(GAME_SLUG_RE, "invalid game slug")
+    .optional(),
 });
 
 function encodeCursor(publishedAt: Date, id: number): string {
@@ -123,6 +133,74 @@ export function registerConsumerRoutes(
       return body;
     },
   );
+
+  /**
+   * ข่าวที่ผูกกับเกม (related_game) — สำหรับเว็บเกมดึงหัวข้อ/รูป/เนื้อหา SEO
+   * เห็นเฉพาะข่าว published ที่ลิงก์เกม published และหมวดของทั้งข่าว+เกมอยู่ในสิทธิ์ consumer
+   */
+  app.get("/v1/game-news", { preHandler: requireRole("consumer") }, async (request, reply) => {
+    const auth = request.auth!;
+    const parsed = gameNewsQuery.safeParse(request.query);
+    if (!parsed.success) throw badRequest("invalid query", parsed.error.issues);
+    const q = parsed.data;
+
+    const allowed = await allowedCategoryIds(auth.consumerId!);
+    let categoryIds = allowed.map((c) => c.id);
+    if (q.category) {
+      const match = allowed.find((c) => c.code === q.category);
+      if (!match) throw forbidden("this consumer cannot read the requested category");
+      categoryIds = [match.id];
+    }
+
+    if (categoryIds.length === 0) {
+      const empty = { items: [], next_cursor: null as string | null };
+      const etag = etagOf(empty);
+      reply.header("etag", etag).header("cache-control", "private, no-cache");
+      if (request.headers["if-none-match"] === etag) return reply.code(304).send();
+      return empty;
+    }
+
+    const cursor = q.cursor ? decodeCursor(q.cursor) : null;
+    const where = {
+      status: "published" as const,
+      relatedGameId: { not: null },
+      categoryId: { in: categoryIds },
+      relatedGame: {
+        status: "published" as const,
+        categoryId: { in: allowed.map((c) => c.id) },
+        ...(q.game ? { slug: q.game } : {}),
+      },
+      ...(q.since ? { publishedAt: { gte: new Date(q.since) } } : {}),
+      ...(cursor
+        ? {
+            OR: [
+              { publishedAt: { lt: cursor.publishedAt } },
+              { publishedAt: cursor.publishedAt, id: { lt: cursor.id } },
+            ],
+          }
+        : {}),
+    };
+
+    const rows = await prisma.story.findMany({
+      where,
+      include: storyInclude,
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: q.limit + 1,
+    });
+
+    const hasMore = rows.length > q.limit;
+    const page = rows.slice(0, q.limit);
+    const last = page[page.length - 1];
+    const body = {
+      items: page.map((s) => toStoryDto(s, deps.env.PUBLIC_BASE_URL)),
+      next_cursor: hasMore && last?.publishedAt ? encodeCursor(last.publishedAt, last.id) : null,
+    };
+
+    const etag = etagOf(body);
+    reply.header("etag", etag).header("cache-control", "private, no-cache");
+    if (request.headers["if-none-match"] === etag) return reply.code(304).send();
+    return body;
+  });
 
   // รูปที่เก็บไว้: เปิดได้เมื่อ story ของรูปนั้นเผยแพร่แล้ว หรือเป็นคำขอจาก admin (เพื่อดูตัวอย่างก่อนเผยแพร่)
   app.get<{ Params: { key: string } }>("/storage/images/:key", async (request, reply) => {

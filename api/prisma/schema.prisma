@@ -165,6 +165,8 @@ model Story {
   body              String      @db.Text
   summary           String?     @db.Text
   categoryId        Int?
+  /// เกมที่ข่าวนี้อ้างถึง (ข่าวโปรโมท/เกมนิวส์) — ว่างได้
+  relatedGameId     Int?
   tags              Json
   language          String      @db.VarChar(16)
   status            StoryStatus @default(draft)
@@ -177,6 +179,7 @@ model Story {
   updatedAt         DateTime    @updatedAt
 
   category        Category?         @relation(fields: [categoryId], references: [id])
+  relatedGame     Game?             @relation(fields: [relatedGameId], references: [id], onDelete: SetNull)
   approvedBy      ApiKey?           @relation("StoryApprovedBy", fields: [approvedByKeyId], references: [id])
   approvedByAdmin Admin?            @relation("StoryApprovedByAdmin", fields: [approvedByAdminId], references: [id])
   rawItems        RawItem[]
@@ -187,6 +190,7 @@ model Story {
   @@index([status, publishedAt])
   @@index([contentHash])
   @@index([createdAt])
+  @@index([relatedGameId, status, publishedAt])
 }
 
 model StorySource {
@@ -295,6 +299,7 @@ model Game {
 
   category Category      @relation(fields: [categoryId], references: [id])
   versions GameVersion[]
+  stories  Story[]
 
   @@index([status, publishedAt])
   @@index([categoryId])

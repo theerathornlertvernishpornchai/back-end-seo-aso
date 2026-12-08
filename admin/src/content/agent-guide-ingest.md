@@ -50,6 +50,7 @@ Content-Type: application/json
 | `language` | ไม่ | string | ค่าเริ่มต้น `th` |
 | `agent_id` | ใช่ | string | ต้องเป็น `{{AGENT_CODE}}` (ตรงกับ key) ไม่ตรงจะได้ `403` |
 | `external_id` | ใช่ | string | รหัสของข่าวจากฝั่งบอท **ต้องไม่ซ้ำ** ในบอทเดียวกัน (ไม่เกิน 191 ตัวอักษร) |
+| `related_game_slug` | ไม่ | string | slug เกมที่มีในระบบแล้ว (เช่น `chicken-market-run`) — ใช้ทำ**ข่าวเกม** ให้เว็บดึงผ่าน `GET /v1/game-news` |
 
 ตัวอย่าง
 ```bash
@@ -68,9 +69,12 @@ curl -X POST "{{BASE_URL}}/v1/ingest" \
     "tags": ["ai", "startup"],
     "language": "th",
     "agent_id": "{{AGENT_CODE}}",
-    "external_id": "{{AGENT_CODE}}:abc123"
+    "external_id": "{{AGENT_CODE}}:abc123",
+    "related_game_slug": "chicken-market-run"
   }'
 ```
+
+> **ข่าวเกม / SEO สำหรับเว็บเกม:** ให้ AI สร้าง `title` / `summary` / `body` / `image_urls` เอง แล้วส่ง `related_game_slug` ของเกมที่มีอยู่แล้ว — ไม่ต้องเขียนหน้าเว็บเอง หลังแอดมินอนุมัติ+เผยแพร่ เว็บเกมดึงได้ที่ `GET /v1/game-news?game=<slug>`
 
 ผลสำเร็จ `201`
 ```json

@@ -137,6 +137,14 @@ export async function findMatchingStory(db: Tx | typeof prisma, input: FindMatch
   return best ? { storyId: best.id, reason: "similar_title" } : null;
 }
 
+export interface RelatedGameDto {
+  slug: string;
+  title: string;
+  description: string | null;
+  /** มีเมื่อเกมเผยแพร่แล้ว — ใช้ดาวน์โหลด zip ด้วย consumer key */
+  bundle_url: string | null;
+}
+
 export interface StoryDto {
   id: number;
   title: string;
@@ -150,15 +158,37 @@ export interface StoryDto {
   updated_at: string;
   sources: { source_name: string; source_url: string }[];
   images: { url: string; mime: string; width: number; height: number }[];
+  related_game: RelatedGameDto | null;
 }
 
 type StoryWithRelations = Story & {
   category: { code: string } | null;
+  relatedGame: {
+    slug: string;
+    title: string;
+    description: string | null;
+    status: "draft" | "published";
+    activeVersionId: number | null;
+  } | null;
   sources: { sourceName: string; sourceUrl: string }[];
   images: { storageKey: string; mime: string; width: number; height: number }[];
 };
 
 export function toStoryDto(story: StoryWithRelations, publicBaseUrl: string): StoryDto {
+  const base = publicBaseUrl.replace(/\/+$/, "");
+  const game = story.relatedGame;
+  const related_game: RelatedGameDto | null = game
+    ? {
+        slug: game.slug,
+        title: game.title,
+        description: game.description,
+        bundle_url:
+          game.status === "published" && game.activeVersionId != null
+            ? `${base}/v1/games/${game.slug}/bundle`
+            : null,
+      }
+    : null;
+
   return {
     id: story.id,
     title: story.title,
@@ -172,16 +202,26 @@ export function toStoryDto(story: StoryWithRelations, publicBaseUrl: string): St
     updated_at: story.updatedAt.toISOString(),
     sources: story.sources.map((s) => ({ source_name: s.sourceName, source_url: s.sourceUrl })),
     images: story.images.map((i) => ({
-      url: `${publicBaseUrl}/storage/images/${i.storageKey}`,
+      url: `${base}/storage/images/${i.storageKey}`,
       mime: i.mime,
       width: i.width,
       height: i.height,
     })),
+    related_game,
   };
 }
 
 export const storyInclude = {
   category: { select: { code: true } },
+  relatedGame: {
+    select: {
+      slug: true,
+      title: true,
+      description: true,
+      status: true,
+      activeVersionId: true,
+    },
+  },
   sources: { select: { sourceName: true, sourceUrl: true }, orderBy: { id: "asc" } },
   images: { select: { storageKey: true, mime: true, width: true, height: true }, orderBy: { id: "asc" } },
 } satisfies Prisma.StoryInclude;
