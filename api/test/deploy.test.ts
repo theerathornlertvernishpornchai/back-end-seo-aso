@@ -80,11 +80,28 @@ describe("input validators", () => {
     }
   });
 
+  test("normalizeDomain converts Thai / IDN domains to Punycode", () => {
+    const ascii = normalizeDomain("แม่น้ำหนึ่ง.com");
+    assert.ok(ascii);
+    assert.match(ascii!, /^xn--.+\.com$/);
+    assert.equal(normalizeDomain(ascii!), ascii);
+    assert.equal(normalizeDomain("WWW.แม่น้ำหนึ่ง.com"), `www.${ascii}`);
+  });
+
   test("domainInZone matches the zone or its subdomains only", () => {
     assert.ok(domainInZone("example.com", "example.com"));
     assert.ok(domainInZone("a.b.example.com", "example.com"));
     assert.ok(!domainInZone("evilexample.com", "example.com"));
     assert.ok(!domainInZone("example.com.evil.net", "example.com"));
+  });
+
+  test("domainInZone matches Thai Unicode zone names against Punycode domains", () => {
+    const ascii = normalizeDomain("แม่น้ำหนึ่ง.com")!;
+    assert.ok(domainInZone("แม่น้ำหนึ่ง.com", "แม่น้ำหนึ่ง.com"));
+    assert.ok(domainInZone(ascii, "แม่น้ำหนึ่ง.com"));
+    assert.ok(domainInZone(`www.${ascii}`, "แม่น้ำหนึ่ง.com"));
+    assert.ok(domainInZone("www.แม่น้ำหนึ่ง.com", ascii));
+    assert.ok(!domainInZone("other.com", "แม่น้ำหนึ่ง.com"));
   });
 
   test("allocatePort picks the first free port and reports exhaustion", () => {

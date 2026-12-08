@@ -74,7 +74,8 @@ const siteBody = z.object({
   target_id: z.number().int().positive(),
   name: z.string().trim().regex(SLUG_RE, "use lowercase letters, digits or - (max 40)"),
   kind: z.enum(["static", "spa", "nextjs"]),
-  domain: z.string().trim().max(253).optional(),
+  // รับ Unicode (โดเมนไทย) ได้; normalizeDomain จะแปลงเป็น Punycode ที่ยาวไม่เกิน 253
+  domain: z.string().trim().max(512).optional(),
   zone_id: z.string().trim().min(1).max(64).optional(),
   /** โดเมนนี้ถูกไซต์อื่นใช้อยู่ → ลบไซต์เดิมทิ้งทั้งหมดแล้วสร้างไซต์ใหม่แทน (ต้องส่ง true ชัดเจน) */
   replace_existing: z.boolean().optional(),
@@ -83,7 +84,7 @@ const siteBody = z.object({
 const statusQuery = z.object({ deep: z.enum(["0", "1"]).default("0") });
 
 const domainCheckQuery = z.object({
-  domain: z.string().trim().min(1).max(253),
+  domain: z.string().trim().min(1).max(512),
   zone_id: z.string().trim().min(1).max(64).optional(),
   target_id: z.coerce.number().int().positive().optional(),
 });

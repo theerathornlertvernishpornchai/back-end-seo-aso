@@ -3,6 +3,8 @@
  * ทุกค่าที่จะไปอยู่ในคำสั่งหรือพาธบนเซิร์ฟเวอร์ปลายทางต้องผ่านตัวตรวจในไฟล์นี้ก่อน
  */
 
+import { domainToASCII } from "node:url";
+
 export type DeployKindName = "static" | "spa" | "nextjs";
 
 /** ชื่อไซต์ = ชื่อโฟลเดอร์/ชื่อ service บนเซิร์ฟเวอร์ จึงจำกัดเป็นตัวพิมพ์เล็ก ตัวเลข และ - เท่านั้น */
@@ -19,20 +21,41 @@ export function isValidHost(value: string): boolean {
   return HOST_RE.test(value) && !value.includes("..");
 }
 
-/** คืนโดเมนตัวพิมพ์เล็ก หรือ null ถ้ารูปแบบไม่ถูกต้อง (ต้องมีอย่างน้อยสอง label) */
-export function normalizeDomain(raw: string): string | null {
-  const d = raw.trim().toLowerCase().replace(/\.$/, "");
-  if (d.length === 0 || d.length > 253) return null;
-  const labels = d.split(".");
-  if (labels.length < 2) return null;
-  if (!labels.every((l) => DOMAIN_LABEL_RE.test(l))) return null;
-  return d;
+/**
+ * แปลง hostname (รวมโดเมนภาษาไทย/IDN) เป็น ASCII (Punycode)
+ * คืนสตริงว่างถ้าแปลงไม่ได้
+ */
+export function toAsciiHost(raw: string): string {
+  const trimmed = raw.trim().replace(/\.$/, "");
+  if (trimmed.length === 0) return "";
+  // ห้ามมีช่องว่าง / path / query — domainToASCII รับเฉพาะ hostname
+  if (/[\s/\\?#@:[\]]/.test(trimmed)) return "";
+  try {
+    return domainToASCII(trimmed);
+  } catch {
+    return "";
+  }
 }
 
-/** โดเมนต้องเป็น zone เอง หรือซับโดเมนของ zone */
+/**
+ * คืนโดเมน ASCII ตัวพิมพ์เล็ก (Punycode สำหรับ IDN) หรือ null ถ้ารูปแบบไม่ถูกต้อง
+ * ต้องมีอย่างน้อยสอง label — รองรับโดเมนภาษาไทย เช่น แม่น้ำหนึ่ง.com
+ */
+export function normalizeDomain(raw: string): string | null {
+  const ascii = toAsciiHost(raw);
+  if (!ascii || ascii.length > 253) return null;
+  const labels = ascii.split(".");
+  if (labels.length < 2) return null;
+  if (!labels.every((l) => DOMAIN_LABEL_RE.test(l))) return null;
+  return ascii;
+}
+
+/** โดเมนต้องเป็น zone เอง หรือซับโดเมนของ zone (เทียบหลังแปลงเป็น ASCII ทั้งสองฝั่ง) */
 export function domainInZone(domain: string, zoneName: string): boolean {
-  const z = zoneName.toLowerCase();
-  return domain === z || domain.endsWith(`.${z}`);
+  const d = normalizeDomain(domain) ?? toAsciiHost(domain).toLowerCase();
+  const z = normalizeDomain(zoneName) ?? toAsciiHost(zoneName).toLowerCase();
+  if (!d || !z) return false;
+  return d === z || d.endsWith(`.${z}`);
 }
 
 /** release id = เวลา UTC แบบ YYYYMMDDHHmmss (เรียงตามเวลาได้) */

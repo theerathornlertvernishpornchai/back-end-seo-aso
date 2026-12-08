@@ -1,5 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { domainToASCII } from "node:url";
 import { findDomainConflicts, isSiteFile, parseNginxServerNames, patternMatches } from "../src/lib/deploy/scan.js";
 
 describe("parseNginxServerNames", () => {
@@ -44,6 +45,14 @@ describe("patternMatches", () => {
     assert.equal(patternMatches("*.example.com", "a.b.example.com"), true);
     assert.equal(patternMatches("*.example.com", "example.com"), false);
     assert.equal(patternMatches("*.example.com", "evilexample.com"), false);
+  });
+
+  test("matches Thai Unicode against Punycode (and the reverse)", () => {
+    const thai = "แม่น้ำหนึ่ง.com";
+    const ascii = domainToASCII(thai);
+    assert.equal(patternMatches(thai, ascii), true);
+    assert.equal(patternMatches(ascii, thai), true);
+    assert.equal(patternMatches(`*.${thai}`, `www.${thai}`), true);
   });
 });
 

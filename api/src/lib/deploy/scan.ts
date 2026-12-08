@@ -3,6 +3,8 @@
  * ผลลัพธ์จาก `grep -RHoE 'server_name[^;]*;' /etc/nginx` ถูกแปลงเป็นรายการ (โดเมน + ไฟล์) เพื่อเทียบกับโดเมนที่จะสร้าง
  */
 
+import { toAsciiHost } from "./validate.js";
+
 export interface ServerDomainEntry {
   /** ชื่อใน server_name (ตัวพิมพ์เล็ก) เช่น example.com หรือ *.example.com */
   pattern: string;
@@ -30,12 +32,15 @@ export function parseNginxServerNames(output: string): ServerDomainEntry[] {
 
 /** pattern ตรงกับโดเมนหรือไม่ — *.example.com ครอบคลุมซับโดเมนหนึ่งระดับขึ้นไป แต่ไม่รวม example.com เอง */
 export function patternMatches(pattern: string, domain: string): boolean {
-  const d = domain.toLowerCase();
+  // เทียบเป็น ASCII (Punycode) เพื่อให้โดเมนไทยใน nginx กับที่ผู้ใช้กรอกตรงกัน
+  const d = toAsciiHost(domain) || domain.toLowerCase();
   if (pattern.startsWith("*.")) {
-    const suffix = pattern.slice(1);
+    const base = toAsciiHost(pattern.slice(2)) || pattern.slice(2).toLowerCase();
+    const suffix = `.${base}`;
     return d.endsWith(suffix) && d.length > suffix.length;
   }
-  return pattern === d;
+  const p = toAsciiHost(pattern) || pattern.toLowerCase();
+  return p === d;
 }
 
 /** ไฟล์ที่ระบบนี้สร้างให้ไซต์ชื่อนี้ (conf ของ site-deploy) */

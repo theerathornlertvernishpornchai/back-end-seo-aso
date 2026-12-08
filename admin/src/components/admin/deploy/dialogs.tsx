@@ -5,6 +5,7 @@ import { Badge, Button, Dialog, Field, Input, Select } from "../../ui";
 import { useToast } from "../toast";
 import { ApiError } from "../../../lib/api";
 import type { DeleteSiteResultDto, DeployConfigDto, DeployKind, DeploySiteDto, DeployTargetDto, ProbeDto } from "../../../lib/deploy";
+import { toAsciiDomain } from "../../../lib/domain";
 import {
   useCreateDeploySite,
   useCreateDeployTarget,
@@ -29,7 +30,6 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const TARGET_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SITE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/;
 
 function messageOf(err: unknown, fallback: string): string {
@@ -391,18 +391,20 @@ export function CreateSiteDialog({
   const [serverError, setServerError] = useState<string | null>(null);
 
   const zone = zones.data?.zones.find((z) => z.id === zoneId);
-  const domain = cf ? (zone ? (label.trim() ? `${label.trim().toLowerCase()}.${zone.name}` : zone.name) : "") : domainText.trim().toLowerCase();
+  // รองรับโดเมนภาษาไทย (IDN): เก็บรูปที่แสดง และแปลงเป็น Punycode ก่อนส่ง API
+  const displayDomain = cf ? (zone ? (label.trim() ? `${label.trim()}.${zone.name}` : zone.name) : "") : domainText.trim();
+  const asciiDomain = displayDomain ? toAsciiDomain(displayDomain) : null;
 
   const errors = {
     name: !SITE_NAME_RE.test(name.trim()),
-    label: cf && !!zone && label.trim() !== "" && !LABEL_RE.test(label.trim().toLowerCase()),
-    domain: !cf && domain !== "" && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(domain),
+    label: cf && !!zone && label.trim() !== "" && !asciiDomain,
+    domain: !cf && displayDomain !== "" && !asciiDomain,
     noIp: cf && !!zone && !target.public_ip,
   };
   // ตรวจโดเมนกับระบบ (ใครใช้อยู่ / DNS ใน Cloudflare) เมื่อโดเมนครบรูปแบบและหยุดพิมพ์แล้ว
-  const domainReady = domain !== "" && (cf ? !!zone && !errors.label : !errors.domain);
-  const debouncedDomain = useDebounced(domain, 400);
-  const settled = debouncedDomain === domain;
+  const domainReady = !!asciiDomain && (cf ? !!zone && !errors.label : !errors.domain);
+  const debouncedDomain = useDebounced(asciiDomain ?? "", 400);
+  const settled = debouncedDomain === (asciiDomain ?? "");
   const check = useDomainCheck({
     domain: debouncedDomain,
     zoneId: cf && zone ? zone.id : undefined,
@@ -434,7 +436,7 @@ export function CreateSiteDialog({
         target_id: target.id,
         name: name.trim(),
         kind,
-        ...(domain ? { domain } : {}),
+        ...(asciiDomain ? { domain: asciiDomain } : {}),
         ...(cf && zone ? { zone_id: zone.id } : {}),
         ...(replace ? { replace_existing: true } : {}),
       },
@@ -532,9 +534,14 @@ export function CreateSiteDialog({
               </div>
             )}
             {zone && (
-              <p className="text-sm">
-                {t("page.deploy.site.preview")}: <strong className="font-mono">{domain}</strong>
-              </p>
+              <div className="text-sm">
+                <p>
+                  {t("page.deploy.site.preview")}: <strong>{displayDomain}</strong>
+                </p>
+                {asciiDomain && asciiDomain !== displayDomain.toLowerCase() && (
+                  <p className="font-mono text-xs text-muted">{asciiDomain}</p>
+                )}
+              </div>
             )}
             {zone && !errors.noIp && <p className="text-xs text-muted">{t("page.deploy.site.dnsAuto", { ip: target.public_ip })}</p>}
             {touched && errors.label && <p className="text-xs text-danger">{t("page.deploy.site.errors.label")}</p>}
@@ -547,7 +554,7 @@ export function CreateSiteDialog({
             hint={t("page.deploy.site.hints.domainManual")}
             error={touched && errors.domain ? t("page.deploy.site.errors.domain") : undefined}
           >
-            <Input id="s-domain" value={domainText} onChange={(e) => setDomainText(e.target.value)} autoComplete="off" placeholder="app.example.com" />
+            <Input id="s-domain" value={domainText} onChange={(e) => setDomainText(e.target.value)} autoComplete="off" placeholder="app.example.com หรือโดเมนไทย" />
           </Field>
         )}
 
@@ -564,7 +571,7 @@ export function CreateSiteDialog({
         {serverClash && onServer?.checked && (
           <p role="alert" className="rounded-md border border-danger p-3 text-sm text-danger">
             {t("page.deploy.site.onServerConflict", {
-              domain,
+              domain: displayDomain,
               files: onServer.conflicts.map((c) => c.file.split("/").pop()).join(", "),
             })}
           </p>
@@ -580,7 +587,7 @@ export function CreateSiteDialog({
           <div role="alert" className="flex flex-col gap-3 rounded-md border border-warning p-3 text-sm">
             <p className="flex items-start gap-2 font-medium">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-              {t("page.deploy.site.domainInUse", { domain, name: usedBy.name, target: usedBy.target_name })}
+              {t("page.deploy.site.domainInUse", { domain: displayDomain, name: usedBy.name, target: usedBy.target_name })}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted">{t("page.deploy.site.currentStatus")}</span>
