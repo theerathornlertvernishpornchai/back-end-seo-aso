@@ -10,7 +10,7 @@ import { ThaiTime } from "../components/admin/status";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { DropZone } from "../components/admin/deploy/DropZone";
 import { AddTargetDialog, CreateSiteDialog, DeleteSiteDialog, ServerScanDialog, VerifyTargetDialog } from "../components/admin/deploy/dialogs";
-import { SiteHealthPanel } from "../components/admin/deploy/health";
+import { SiteHealthPanel, SiteStatusCell } from "../components/admin/deploy/health";
 import { Badge, Button, Card, CardHeader, Dialog, Field, Select, Skeleton, cx } from "../components/ui";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
@@ -251,11 +251,12 @@ export function DeployPage() {
             </div>
           </Card>
 
-          {/* 2. แท็บไซต์ + อัปโหลดในรายการนั้น */}
+          {/* 2. ตารางไซต์ → เลือกแถว → แท็บ Deploy/ประวัติ */}
           {target && (
             <Card>
               <CardHeader
                 title={t("page.deploy.steps.site")}
+                description={sites.data && sites.data.length > 0 ? t("page.deploy.site.tableHint") : undefined}
                 actions={
                   canDeploy && !target.disabled ? (
                     <Button variant="secondary" onClick={() => setCreatingSite(true)}>
@@ -273,136 +274,151 @@ export function DeployPage() {
                 <div className="p-5">
                   <ErrorState error={sites.error} onRetry={() => void sites.refetch()} />
                 </div>
-              ) : !sites.data?.length || !site ? (
+              ) : !sites.data?.length ? (
                 <div className="p-5">
                   <EmptyState icon={Rocket} title={t("page.deploy.site.none")} description={t("page.deploy.site.noneHint")} />
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto border-b border-border">
-                    <div role="tablist" aria-label={t("page.deploy.site.tabsAria")} className="flex min-w-max gap-1 px-3">
-                      {sites.data.map((s) => {
-                        const selected = s.id === site.id;
-                        return (
-                          <button
-                            key={s.id}
-                            role="tab"
-                            type="button"
-                            aria-selected={selected}
-                            onClick={() => {
-                              setSiteId(s.id);
-                              setSitePanel("deploy");
-                              setActiveId(null);
-                              setFile(null);
-                            }}
-                            className={cx(
-                              "-mb-px max-w-[16rem] truncate border-b-2 px-3 py-2.5 text-sm font-medium",
-                              selected ? "border-primary text-primary" : "border-transparent text-muted hover:text-text",
-                            )}
-                            title={s.domain ? `${s.name} — ${s.domain}` : s.name}
-                          >
-                            {s.name}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm" aria-label={t("page.deploy.site.tableAria")}>
+                      <thead className="bg-surface-2 text-left text-xs text-muted">
+                        <tr>
+                          <th className="px-5 py-2.5 font-medium">{t("page.deploy.site.label")}</th>
+                          <th className="px-5 py-2.5 font-medium">{t("page.deploy.site.fields.domain")}</th>
+                          <th className="px-5 py-2.5 font-medium">{t("page.deploy.health.title")}</th>
+                          <th className="px-5 py-2.5 font-medium">{t("page.deploy.site.currentRelease")}</th>
+                          <th className="px-5 py-2.5 text-right font-medium">
+                            <span className="sr-only">{t("page.deploy.history.actions")}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {sites.data.map((s) => {
+                          const selected = site?.id === s.id;
+                          return (
+                            <tr
+                              key={s.id}
+                              className={cx("cursor-pointer", selected ? "bg-primary/5" : "hover:bg-surface-2")}
+                              aria-selected={selected}
+                              onClick={() => {
+                                setSiteId(s.id);
+                                setSitePanel("deploy");
+                                setActiveId(null);
+                                setFile(null);
+                              }}
+                            >
+                              <td className="px-5 py-3">
+                                <div className="font-medium">{s.name}</div>
+                                <div className="text-xs text-muted">{t(`page.deploy.kind.${s.kind}`)}</div>
+                              </td>
+                              <td className="px-5 py-3">
+                                {s.url ? (
+                                  <a
+                                    href={s.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-primary hover:underline"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {s.domain}
+                                    <ExternalLink className="size-3" aria-hidden />
+                                  </a>
+                                ) : (
+                                  <span className="text-muted">{t("common.dash")}</span>
+                                )}
+                              </td>
+                              <td className="px-5 py-3">
+                                <SiteStatusCell site={s} />
+                              </td>
+                              <td className="px-5 py-3">
+                                {s.current_release ? <ReleaseLabel release={s.current_release} /> : <span className="text-muted">{t("page.deploy.site.neverDeployed")}</span>}
+                              </td>
+                              <td className="px-5 py-3">
+                                <div className="flex justify-end">
+                                  {canDeploy && (
+                                    <Button
+                                      variant="secondary"
+                                      className="h-8 px-3 text-xs text-danger"
+                                      aria-label={`${t("page.deploy.delete.action")} ${s.name}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setDeleting(s);
+                                      }}
+                                    >
+                                      <Trash2 className="size-3.5" aria-hidden />
+                                      {t("page.deploy.delete.action")}
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
 
-                  <div className="flex flex-col gap-5 p-5" role="tabpanel">
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs text-muted">{t("page.deploy.site.fields.kind")}</dt>
-                        <dd>{t(`page.deploy.kind.${site.kind}`)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">{t("page.deploy.site.fields.domain")}</dt>
-                        <dd>
-                          {site.url ? (
-                            <a href={site.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                              {site.domain}
-                              <ExternalLink className="size-3" aria-hidden />
-                            </a>
-                          ) : (
-                            <span className="text-muted">{t("page.deploy.site.noDomainSet")}</span>
-                          )}
-                        </dd>
-                      </div>
-                      {site.port !== null && (
-                        <div>
-                          <dt className="text-xs text-muted">{t("page.deploy.site.fields.port")}</dt>
-                          <dd className="font-mono">{site.port}</dd>
-                        </div>
-                      )}
-                      <div>
-                        <dt className="text-xs text-muted">{t("page.deploy.site.currentRelease")}</dt>
-                        <dd>
-                          {site.current_release ? (
-                            <ReleaseLabel release={site.current_release} />
-                          ) : (
-                            <span className="text-muted">{t("page.deploy.site.neverDeployed")}</span>
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <SiteHealthPanel site={site} />
-
-                    <div className="overflow-x-auto border-b border-border">
-                      <div role="tablist" aria-label={t("page.deploy.site.panelTabsAria")} className="flex gap-1">
-                        {(["deploy", "history"] as const).map((k) => (
-                          <button
-                            key={k}
-                            role="tab"
-                            type="button"
-                            aria-selected={sitePanel === k}
-                            onClick={() => setSitePanel(k)}
-                            className={cx(
-                              "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
-                              sitePanel === k ? "border-primary text-primary" : "border-transparent text-muted hover:text-text",
-                            )}
-                          >
-                            {t(`page.deploy.site.panelTab.${k}`)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {sitePanel === "deploy" ? (
-                      <div className="flex flex-col gap-3 rounded-md border border-border p-4" role="tabpanel">
-                        <div>
-                          <h3 className="text-sm font-medium">{t("page.deploy.site.uploadTitle")}</h3>
-                          <p className="mt-1 text-xs text-muted">{t("page.deploy.site.uploadHint", { site: site.name })}</p>
-                          <p className="mt-1 text-xs text-muted">{t(`page.deploy.kindHint.${site.kind}`)}</p>
-                        </div>
-                        {blockReason && (
-                          <p role="status" className="text-sm text-warning">
-                            {blockReason}
-                          </p>
+                  {site && (
+                    <div className="flex flex-col gap-4 border-t border-border p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">{t("page.deploy.selectedSite", { site: site.name })}</p>
+                        {site.port !== null && (
+                          <span className="font-mono text-xs text-muted">
+                            {t("page.deploy.site.fields.port")}: {site.port}
+                          </span>
                         )}
-                        <DropZone file={file} onFile={setFile} disabled={!!blockReason || busy} maxBytes={maxBytes} />
+                      </div>
 
-                        {progress !== null && (
-                          <div aria-live="polite">
-                            <div className="mb-1 flex justify-between text-xs text-muted">
-                              <span>{t("page.deploy.uploading")}</span>
-                              <span>{progress}%</span>
-                            </div>
-                            <div className="h-2 overflow-hidden rounded-full bg-surface-2">
-                              <div className="h-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
-                            </div>
+                      <SiteHealthPanel site={site} />
+
+                      <div className="overflow-x-auto border-b border-border">
+                        <div role="tablist" aria-label={t("page.deploy.site.panelTabsAria")} className="flex gap-1">
+                          {(["deploy", "history"] as const).map((k) => (
+                            <button
+                              key={k}
+                              role="tab"
+                              type="button"
+                              aria-selected={sitePanel === k}
+                              onClick={() => setSitePanel(k)}
+                              className={cx(
+                                "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
+                                sitePanel === k ? "border-primary text-primary" : "border-transparent text-muted hover:text-text",
+                              )}
+                            >
+                              {t(`page.deploy.site.panelTab.${k}`)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {sitePanel === "deploy" ? (
+                        <div className="flex flex-col gap-3 rounded-md border border-border p-4" role="tabpanel">
+                          <div>
+                            <h3 className="text-sm font-medium">{t("page.deploy.site.uploadTitle")}</h3>
+                            <p className="mt-1 text-xs text-muted">{t("page.deploy.site.uploadHint", { site: site.name })}</p>
+                            <p className="mt-1 text-xs text-muted">{t(`page.deploy.kindHint.${site.kind}`)}</p>
                           </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          {canDeploy ? (
-                            <Button variant="secondary" className="h-8 px-3 text-xs text-danger" onClick={() => setDeleting(site)}>
-                              <Trash2 className="size-3.5" aria-hidden />
-                              {t("page.deploy.delete.action")}
-                            </Button>
-                          ) : (
-                            <span />
+                          {blockReason && (
+                            <p role="status" className="text-sm text-warning">
+                              {blockReason}
+                            </p>
                           )}
-                          <div className="flex gap-2">
+                          <DropZone file={file} onFile={setFile} disabled={!!blockReason || busy} maxBytes={maxBytes} />
+
+                          {progress !== null && (
+                            <div aria-live="polite">
+                              <div className="mb-1 flex justify-between text-xs text-muted">
+                                <span>{t("page.deploy.uploading")}</span>
+                                <span>{progress}%</span>
+                              </div>
+                              <div className="h-2 overflow-hidden rounded-full bg-surface-2">
+                                <div className="h-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex justify-end gap-2">
                             {file && !busy && (
                               <Button variant="ghost" onClick={() => setFile(null)}>
                                 {t("common.clear")}
@@ -413,79 +429,79 @@ export function DeployPage() {
                               {site.current_release ? t("page.deploy.deployUpdate") : t("page.deploy.deployFirst")}
                             </Button>
                           </div>
-                        </div>
 
-                        {active.data && (
-                          <div className="rounded-md border border-border">
-                            <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-                              <span className="text-sm font-medium">{t("page.deploy.progress")}</span>
-                              <StatusBadge status={active.data.status} />
+                          {active.data && (
+                            <div className="rounded-md border border-border">
+                              <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
+                                <span className="text-sm font-medium">{t("page.deploy.progress")}</span>
+                                <StatusBadge status={active.data.status} />
+                              </div>
+                              <pre className="max-h-72 overflow-auto px-4 py-3 text-xs leading-5 whitespace-pre-wrap">{active.data.log || t("common.loading")}</pre>
                             </div>
-                            <pre className="max-h-72 overflow-auto px-4 py-3 text-xs leading-5 whitespace-pre-wrap">{active.data.log || t("common.loading")}</pre>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div role="tabpanel">
-                        {deployments.isPending ? (
-                          <Skeleton className="h-10 w-full" />
-                        ) : deployments.isError ? (
-                          <ErrorState error={deployments.error} onRetry={() => void deployments.refetch()} />
-                        ) : deployments.data.length === 0 ? (
-                          <EmptyState icon={Rocket} title={t("page.deploy.history.empty")} />
-                        ) : (
-                          <div className="overflow-x-auto rounded-md border border-border">
-                            <table className="w-full text-sm">
-                              <thead className="bg-surface-2 text-left text-xs text-muted">
-                                <tr>
-                                  <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.time")}</th>
-                                  <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.release")}</th>
-                                  <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.type")}</th>
-                                  <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.status")}</th>
-                                  <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.size")}</th>
-                                  <th className="px-4 py-2.5 text-right font-medium">
-                                    <span className="sr-only">{t("page.deploy.history.actions")}</span>
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-border">
-                                {deployments.data.map((d) => (
-                                  <tr key={d.id} className="hover:bg-surface-2">
-                                    <td className="px-4 py-3">
-                                      <ThaiTime iso={d.created_at} />
-                                    </td>
-                                    <td className="px-4 py-3">
-                                      <ReleaseLabel release={d.release} />
-                                      {site.current_release === d.release && <Badge tone="info" className="ml-2">{t("page.deploy.history.active")}</Badge>}
-                                    </td>
-                                    <td className="px-4 py-3">{d.kind === "rollback" ? t("page.deploy.history.rollback") : t("page.deploy.history.deploy")}</td>
-                                    <td className="px-4 py-3">
-                                      <StatusBadge status={d.status} />
-                                    </td>
-                                    <td className="px-4 py-3 text-muted">{d.size_bytes > 0 ? `${d.file_count} · ${formatBytes(d.size_bytes)}` : t("common.dash")}</td>
-                                    <td className="px-4 py-3">
-                                      <div className="flex justify-end gap-2">
-                                        <Button variant="secondary" className="h-8 px-3 text-xs" onClick={() => setLogId(d.id)}>
-                                          {t("page.deploy.history.log")}
-                                        </Button>
-                                        {canRollback(d) && (
-                                          <Button variant="secondary" className="h-8 px-3 text-xs" disabled={busy} onClick={() => setRollbackRelease(d.release)}>
-                                            <RotateCcw className="size-3.5" aria-hidden />
-                                            {t("page.deploy.history.rollbackAction")}
-                                          </Button>
-                                        )}
-                                      </div>
-                                    </td>
+                          )}
+                        </div>
+                      ) : (
+                        <div role="tabpanel">
+                          {deployments.isPending ? (
+                            <Skeleton className="h-10 w-full" />
+                          ) : deployments.isError ? (
+                            <ErrorState error={deployments.error} onRetry={() => void deployments.refetch()} />
+                          ) : deployments.data.length === 0 ? (
+                            <EmptyState icon={Rocket} title={t("page.deploy.history.empty")} />
+                          ) : (
+                            <div className="overflow-x-auto rounded-md border border-border">
+                              <table className="w-full text-sm">
+                                <thead className="bg-surface-2 text-left text-xs text-muted">
+                                  <tr>
+                                    <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.time")}</th>
+                                    <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.release")}</th>
+                                    <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.type")}</th>
+                                    <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.status")}</th>
+                                    <th className="px-4 py-2.5 font-medium">{t("page.deploy.history.size")}</th>
+                                    <th className="px-4 py-2.5 text-right font-medium">
+                                      <span className="sr-only">{t("page.deploy.history.actions")}</span>
+                                    </th>
                                   </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                            <p className="border-t border-border px-4 py-2 text-xs text-muted">{t("page.deploy.history.note", { count: ROLLBACK_WINDOW })}</p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                  {deployments.data.map((d) => (
+                                    <tr key={d.id} className="hover:bg-surface-2">
+                                      <td className="px-4 py-3">
+                                        <ThaiTime iso={d.created_at} />
+                                      </td>
+                                      <td className="px-4 py-3">
+                                        <ReleaseLabel release={d.release} />
+                                        {site.current_release === d.release && <Badge tone="info" className="ml-2">{t("page.deploy.history.active")}</Badge>}
+                                      </td>
+                                      <td className="px-4 py-3">{d.kind === "rollback" ? t("page.deploy.history.rollback") : t("page.deploy.history.deploy")}</td>
+                                      <td className="px-4 py-3">
+                                        <StatusBadge status={d.status} />
+                                      </td>
+                                      <td className="px-4 py-3 text-muted">{d.size_bytes > 0 ? `${d.file_count} · ${formatBytes(d.size_bytes)}` : t("common.dash")}</td>
+                                      <td className="px-4 py-3">
+                                        <div className="flex justify-end gap-2">
+                                          <Button variant="secondary" className="h-8 px-3 text-xs" onClick={() => setLogId(d.id)}>
+                                            {t("page.deploy.history.log")}
+                                          </Button>
+                                          {canRollback(d) && (
+                                            <Button variant="secondary" className="h-8 px-3 text-xs" disabled={busy} onClick={() => setRollbackRelease(d.release)}>
+                                              <RotateCcw className="size-3.5" aria-hidden />
+                                              {t("page.deploy.history.rollbackAction")}
+                                            </Button>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                              <p className="border-t border-border px-4 py-2 text-xs text-muted">{t("page.deploy.history.note", { count: ROLLBACK_WINDOW })}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </Card>
