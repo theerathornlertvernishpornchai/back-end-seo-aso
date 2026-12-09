@@ -11,6 +11,7 @@ const MIN_ROLE: Record<string, Role> = {
   "story.approve": "editor",
   "story.reject": "editor",
   "story.publish": "editor",
+  "story.unpublish": "editor",
   "raw.delete": "admin",
   "failed.retry": "admin",
   "webhook.retry": "admin",

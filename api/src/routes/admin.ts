@@ -519,6 +519,18 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env; stor
     });
   });
 
+  // คืนจากเผยแพร่ → อนุมัติแล้ว: หายจาก feed ของ consumer ทันที แต่ยังอยู่คิวรอเผยแพร่
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/unpublish", editor, async (request) => {
+    const id = parseIdParam(request.params);
+    return prisma.$transaction(async (tx) => {
+      const current = await lockStory(tx, id);
+      assertTransition(current.status, "unpublish");
+      await tx.story.update({ where: { id }, data: { status: "approved", publishedAt: null } });
+      await writeAudit(tx, { ...actorOf(request), action: "story.unpublish", entityType: "story", entityId: id });
+      return loadStoryDto(tx, id, base);
+    });
+  });
+
   // เพิ่มรูปให้ story ที่ยังเป็น draft (ใช้กับข่าวเดิมที่เข้ามาโดยไม่มีรูป)
   // ไม่ดาวน์โหลดซ้ำ: URL ที่ผูกแล้วถูกข้ามก่อนดาวน์โหลด, เนื้อไฟล์ซ้ำถูกข้ามหลังดาวน์โหลด
   app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/images", editor, async (request) => {

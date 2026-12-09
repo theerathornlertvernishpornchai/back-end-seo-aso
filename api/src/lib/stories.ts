@@ -7,11 +7,12 @@ import { titleSimilarity } from "./text.js";
 export const TITLE_SIMILARITY_THRESHOLD = 0.75;
 export const DUPLICATE_LOOKBACK_DAYS = 7;
 
-/** ทางเดินสถานะ: draft → approved → published, และ rejected จาก draft/approved */
+/** ทางเดินสถานะ: draft → approved → published (คืนจาก published → approved ได้), และ rejected จาก draft/approved */
 const TRANSITIONS: Record<string, StoryStatus[]> = {
   approve: ["draft"],
   reject: ["draft", "approved"],
   publish: ["approved"],
+  unpublish: ["published"],
 };
 
 export function assertTransition(current: StoryStatus, action: keyof typeof TRANSITIONS): void {

@@ -277,13 +277,15 @@ export function useUpdateStory(id: number) {
   });
 }
 
-/** approve / reject / publish: ทั้งหมดเปลี่ยนสถานะ จึง invalidate คิวและรายการข่าว */
+/** approve / reject / publish / unpublish: ทั้งหมดเปลี่ยนสถานะ จึง invalidate คิวและรายการข่าว */
 export type StoryTransitionResult = StoryDetailDto & { webhook_deliveries_enqueued?: number };
 
 export function useStoryTransition(id: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (action: { kind: "approve" } | { kind: "reject"; reason: string } | { kind: "publish" }) => {
+    mutationFn: (
+      action: { kind: "approve" } | { kind: "reject"; reason: string } | { kind: "publish" } | { kind: "unpublish" },
+    ) => {
       if (action.kind === "reject") {
         return apiFetch<StoryTransitionResult>(`/v1/admin/stories/${id}/reject`, {
           method: "POST",
@@ -293,6 +295,20 @@ export function useStoryTransition(id: number) {
       return apiFetch<StoryTransitionResult>(`/v1/admin/stories/${id}/${action.kind}`, { method: "POST" });
     },
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["story", id] });
+      void qc.invalidateQueries({ queryKey: ["stories"] });
+      void qc.invalidateQueries({ queryKey: ["nav-counts"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+/** คืนข่าวที่เผยแพร่แล้วกลับเป็นอนุมัติ — ใช้จากหน้ารายการ Stories */
+export function useUnpublishStory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<StoryDetailDto>(`/v1/admin/stories/${id}/unpublish`, { method: "POST" }),
+    onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: ["story", id] });
       void qc.invalidateQueries({ queryKey: ["stories"] });
       void qc.invalidateQueries({ queryKey: ["nav-counts"] });
