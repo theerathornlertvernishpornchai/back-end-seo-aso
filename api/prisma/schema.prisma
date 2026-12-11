@@ -97,6 +97,8 @@ model Category {
   rawItems      RawItem[]
   stories       Story[]
   games         Game[]
+  promoLinks    PromoLink[]
+  adBanners     AdBanner[]
   subscriptions WebhookSubscription[]
 }
 
@@ -403,3 +405,46 @@ model Deployment {
 
   @@index([siteId, createdAt])
 }
+
+// ---------- Ads: Links & Banners ----------
+
+/// ลิงก์ปลายทาง (URL) สำหรับส่งให้เว็บ consumer ดึงไปใช้ (เปลี่ยนปลายทางจากหลังบ้านได้ทันที)
+model PromoLink {
+  id         Int      @id @default(autoincrement())
+  key        String   @db.VarChar(64)
+  label      String   @db.VarChar(191)
+  url        String   @db.Text
+  categoryId Int?
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([active, categoryId, sortOrder])
+}
+
+/// ป้ายโฆษณาแบนเนอร์หลายขนาดพร้อมลิงก์ปลายทางเมื่อคลิก
+model AdBanner {
+  id         Int      @id @default(autoincrement())
+  title      String   @db.VarChar(191)
+  slot       String   @db.VarChar(64)
+  storageKey String   @db.VarChar(255)
+  mime       String   @db.VarChar(64)
+  bytes      Int
+  width      Int
+  height     Int
+  targetUrl  String   @db.Text
+  categoryId Int?
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([active, slot, categoryId, sortOrder])
+  @@index([storageKey])
+}
+

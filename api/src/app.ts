@@ -10,6 +10,7 @@ import { registerAdminUserRoutes } from "./routes/admin-users.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDeployRoutes } from "./routes/deploy.js";
 import { registerGameRoutes } from "./routes/games.js";
+import { registerAdsRoutes } from "./routes/ads.js";
 import { LocalGameStorage } from "./lib/games.js";
 import { prisma } from "./db.js";
 
@@ -68,6 +69,7 @@ export function buildApp({ env, storage, games = new LocalGameStorage(env.gameSt
   registerAdminUserRoutes(app);
   registerDeployRoutes(app, { env });
   registerGameRoutes(app, { env, games });
+  registerAdsRoutes(app, { env, storage });
 
   return app;
 }

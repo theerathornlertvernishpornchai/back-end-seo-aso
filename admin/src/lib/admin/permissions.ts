@@ -27,6 +27,8 @@ const MIN_ROLE: Record<string, Role> = {
   "settings.edit": "admin",
   "game.edit": "editor",
   "game.publish": "admin",
+  "ads.edit": "editor",
+  "ads.delete": "admin",
   "deploy.run": "admin",
   "deploy.target": "owner",
 };
