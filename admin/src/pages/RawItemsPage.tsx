@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { UrlFilter } from "../components/admin/UrlControls";
 import { Button, Card, Dialog, Input, Select, Skeleton } from "../components/ui";
-import { useAgents, useCategories, useHasApiKey, useRawItem, useRawItems, type RawItemFilters } from "../lib/queries";
+import { useAgents, useCategories, useHasAccess, useRawItem, useRawItems, type RawItemFilters } from "../lib/queries";
 import type { StoryStatus } from "../lib/types";
 
 const STATUSES: StoryStatus[] = ["draft", "approved", "published", "rejected"];
@@ -16,7 +16,7 @@ const STATUSES: StoryStatus[] = ["draft", "approved", "published", "rejected"];
 /** Raw items (สเปก §6.2): ข่าวดิบทุกชิ้นที่บอทส่งเข้ามา — ตัวกรองอยู่ใน URL เพื่อแชร์ลิงก์ได้ */
 export function RawItemsPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState<number | null>(null);
 

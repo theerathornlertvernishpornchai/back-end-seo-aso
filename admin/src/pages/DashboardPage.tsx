@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, FileText, Inbox, KeyRound, Webhook, Copy } from "lucide-react";
@@ -6,7 +6,7 @@ import { PageHeader } from "../components/admin/PageHeader";
 import { NeedApiKey, EmptyState, ErrorState } from "../components/admin/states";
 import { StoryStatusBadge, ThaiTime } from "../components/admin/status";
 import { Card, Skeleton, cx } from "../components/ui";
-import { useDashboard, useHasApiKey } from "../lib/queries";
+import { useDashboard, useHasAccess } from "../lib/queries";
 
 const RANGES = ["today", "7d"] as const;
 type Range = (typeof RANGES)[number];
@@ -14,7 +14,7 @@ type Range = (typeof RANGES)[number];
 /** Dashboard (สเปก §6.1): KPI จาก GET /v1/admin/dashboard — ค่า null = ยังไม่มีแหล่งข้อมูล (แสดง "—") */
 export function DashboardPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params, setParams] = useSearchParams();
   const range: Range = params.get("range") === "7d" ? "7d" : "today";
   const dash = useDashboard(range);

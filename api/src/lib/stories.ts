@@ -7,11 +7,12 @@ import { titleSimilarity } from "./text.js";
 export const TITLE_SIMILARITY_THRESHOLD = 0.75;
 export const DUPLICATE_LOOKBACK_DAYS = 7;
 
-/** ทางเดินสถานะ: draft → approved → published, และ rejected จาก draft/approved */
+/** ทางเดินสถานะ: draft → approved → published (คืนจาก published → approved ได้), และ rejected จาก draft/approved */
 const TRANSITIONS: Record<string, StoryStatus[]> = {
   approve: ["draft"],
   reject: ["draft", "approved"],
   publish: ["approved"],
+  unpublish: ["published"],
 };
 
 export function assertTransition(current: StoryStatus, action: keyof typeof TRANSITIONS): void {
@@ -35,6 +36,55 @@ export function assertEditable(current: StoryStatus): void {
  */
 export function canMergeBody(status: StoryStatus): boolean {
   return status === "draft";
+}
+
+export type MetadataField = "summary" | "tags";
+
+export interface MetadataFillPlan {
+  /** ค่าที่จะเขียนลง story (มีเฉพาะช่องที่ว่างอยู่จริง) */
+  data: { summary?: string; tags?: string[] };
+  updated: MetadataField[];
+  skipped: { field: MetadataField; reason: "already_set" }[];
+}
+
+/**
+ * วางแผนเติมสรุป/แท็กให้ story: เติมเฉพาะช่องที่ยังว่าง ไม่เขียนทับค่าที่มีอยู่แล้ว
+ * (กันบอทเขียนทับสิ่งที่คนในแอดมินแก้ไว้) แท็กที่ซ้ำกันเองถูกตัดออก
+ */
+export function planMetadataFill(
+  current: { summary: string | null; tags: unknown },
+  input: { summary?: string; tags?: string[] },
+): MetadataFillPlan {
+  const plan: MetadataFillPlan = { data: {}, updated: [], skipped: [] };
+
+  if (input.summary !== undefined) {
+    if ((current.summary ?? "").trim() === "") {
+      plan.data.summary = input.summary;
+      plan.updated.push("summary");
+    } else {
+      plan.skipped.push({ field: "summary", reason: "already_set" });
+    }
+  }
+
+  if (input.tags !== undefined) {
+    const existing = Array.isArray(current.tags) ? current.tags.filter((t) => typeof t === "string" && t.trim() !== "") : [];
+    if (existing.length === 0) {
+      const seen = new Set<string>();
+      const tags: string[] = [];
+      for (const tag of input.tags) {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tags.push(tag);
+      }
+      plan.data.tags = tags;
+      plan.updated.push("tags");
+    } else {
+      plan.skipped.push({ field: "tags", reason: "already_set" });
+    }
+  }
+
+  return plan;
 }
 
 /** ต่อท้ายเนื้อหาจากแหล่งใหม่ โดยไม่ซ้ำกับที่มีอยู่ (ตรวจจากข้อความบางส่วนของต้นฉบับ) */
@@ -88,6 +138,14 @@ export async function findMatchingStory(db: Tx | typeof prisma, input: FindMatch
   return best ? { storyId: best.id, reason: "similar_title" } : null;
 }
 
+export interface RelatedGameDto {
+  slug: string;
+  title: string;
+  description: string | null;
+  /** มีเมื่อเกมเผยแพร่แล้ว — ใช้ดาวน์โหลด zip ด้วย consumer key */
+  bundle_url: string | null;
+}
+
 export interface StoryDto {
   id: number;
   title: string;
@@ -101,15 +159,37 @@ export interface StoryDto {
   updated_at: string;
   sources: { source_name: string; source_url: string }[];
   images: { url: string; mime: string; width: number; height: number }[];
+  related_game: RelatedGameDto | null;
 }
 
 type StoryWithRelations = Story & {
   category: { code: string } | null;
+  relatedGame: {
+    slug: string;
+    title: string;
+    description: string | null;
+    status: "draft" | "published";
+    activeVersionId: number | null;
+  } | null;
   sources: { sourceName: string; sourceUrl: string }[];
   images: { storageKey: string; mime: string; width: number; height: number }[];
 };
 
 export function toStoryDto(story: StoryWithRelations, publicBaseUrl: string): StoryDto {
+  const base = publicBaseUrl.replace(/\/+$/, "");
+  const game = story.relatedGame;
+  const related_game: RelatedGameDto | null = game
+    ? {
+        slug: game.slug,
+        title: game.title,
+        description: game.description,
+        bundle_url:
+          game.status === "published" && game.activeVersionId != null
+            ? `${base}/v1/games/${game.slug}/bundle`
+            : null,
+      }
+    : null;
+
   return {
     id: story.id,
     title: story.title,
@@ -123,16 +203,26 @@ export function toStoryDto(story: StoryWithRelations, publicBaseUrl: string): St
     updated_at: story.updatedAt.toISOString(),
     sources: story.sources.map((s) => ({ source_name: s.sourceName, source_url: s.sourceUrl })),
     images: story.images.map((i) => ({
-      url: `${publicBaseUrl}/storage/images/${i.storageKey}`,
+      url: `${base}/storage/images/${i.storageKey}`,
       mime: i.mime,
       width: i.width,
       height: i.height,
     })),
+    related_game,
   };
 }
 
 export const storyInclude = {
   category: { select: { code: true } },
+  relatedGame: {
+    select: {
+      slug: true,
+      title: true,
+      description: true,
+      status: true,
+      activeVersionId: true,
+    },
+  },
   sources: { select: { sourceName: true, sourceUrl: true }, orderBy: { id: "asc" } },
   images: { select: { storageKey: true, mime: true, width: true, height: true }, orderBy: { id: "asc" } },
 } satisfies Prisma.StoryInclude;

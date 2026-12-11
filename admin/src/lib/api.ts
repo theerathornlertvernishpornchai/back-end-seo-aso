@@ -51,6 +51,10 @@ export async function apiFetch<T>(path: string, init: RequestInit & { json?: unk
   const data = text ? safeJson(text) : null;
 
   if (!res.ok) {
+    // session หมดอายุ/ถูกออกจากระบบ → แจ้ง AdminLayout ให้กลับไปหน้า login (ไม่รวม login/me ที่ 401 เป็นเรื่องปกติ)
+    if (res.status === 401 && !getApiKey() && !path.startsWith("/v1/auth/")) {
+      window.dispatchEvent(new Event("admin:unauthorized"));
+    }
     const d = (data ?? {}) as { error?: string; message?: string; details?: unknown };
     throw new ApiError(res.status, d.error ?? "http_error", d.message ?? "เกิดข้อผิดพลาด", d.details, requestId);
   }

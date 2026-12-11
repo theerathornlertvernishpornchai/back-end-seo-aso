@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { Ban } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
 import { ConfirmDialog } from "../components/admin/ConfirmDialog";
+import { AgentGuideDownload } from "../components/admin/AgentGuideDownload";
 import { RevealDialog } from "../components/admin/RevealDialog";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { ThaiTime } from "../components/admin/status";
@@ -13,7 +14,7 @@ import { Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton } from 
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useAgents, useApiKeys, useConsumers, useCreateApiKey, useHasApiKey, useRevokeApiKey } from "../lib/queries";
+import { useAgents, useApiKeys, useConsumers, useCreateApiKey, useHasAccess, useRevokeApiKey } from "../lib/queries";
 import type { ApiKeyDto, CreatedApiKeyDto } from "../lib/types";
 
 type KeyFilter = "active" | "revoked" | "all";
@@ -25,7 +26,7 @@ const FILTERS: KeyFilter[] = ["active", "revoked"];
  */
 export function ApiKeysPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const role = useCurrentRole();
   const canManage = can(role, "api_key.manage");
   const [params] = useSearchParams();
@@ -91,17 +92,28 @@ export function ApiKeysPage() {
                           <td className="px-4 py-3">
                             <Badge tone={k.revoked_at ? "muted" : "success"}>{k.revoked_at ? t("page.apiKeys.revoked") : t("page.apiKeys.active")}</Badge>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3">
                             {!k.revoked_at && (
-                              <Button
-                                variant="secondary"
-                                className="h-8 px-3 text-xs"
-                                disabled={!canManage}
-                                onClick={() => setRevokeTarget(k)}
-                              >
-                                <Ban className="size-3.5" aria-hidden />
-                                {t("action.revoke")}
-                              </Button>
+                              <div className="flex justify-end gap-2">
+                                {(k.role === "ingest" || k.role === "consumer") && (
+                                  <AgentGuideDownload
+                                    compact
+                                    role={k.role}
+                                    keyName={k.name}
+                                    agentCode={k.agent_code}
+                                    slug={k.agent_code ?? `key-${k.id}`}
+                                  />
+                                )}
+                                <Button
+                                  variant="secondary"
+                                  className="h-8 px-3 text-xs"
+                                  disabled={!canManage}
+                                  onClick={() => setRevokeTarget(k)}
+                                >
+                                  <Ban className="size-3.5" aria-hidden />
+                                  {t("action.revoke")}
+                                </Button>
+                              </div>
                             )}
                           </td>
                         </tr>
@@ -137,7 +149,7 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
   const [role, setRole] = useState<"ingest" | "consumer">("ingest");
   const [agentCode, setAgentCode] = useState("");
   const [consumerId, setConsumerId] = useState("");
-  const [revealed, setRevealed] = useState<CreatedApiKeyDto | null>(null);
+  const [revealed, setRevealed] = useState<{ key: CreatedApiKeyDto; agentCode: string | null } | null>(null);
 
   const valid =
     name.trim().length > 0 && (role === "ingest" ? agentCode.length > 0 : Number(consumerId) > 0);
@@ -151,7 +163,7 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
         : { name: name.trim(), role: "consumer" as const, consumer_id: Number(consumerId) };
     create.mutate(body, {
       onSuccess: (res) => {
-        setRevealed(res);
+        setRevealed({ key: res, agentCode: role === "ingest" ? agentCode : null });
         setName("");
       },
       onError: (err) => toast.error(errorText(err, t("common.unknownError"))),
@@ -204,9 +216,18 @@ function CreateKeyCard({ disabled }: { disabled: boolean }) {
       {revealed && (
         <RevealDialog
           title={t("page.apiKeys.reveal.title")}
-          value={revealed.api_key}
+          value={revealed.key.api_key}
           warning={t("page.apiKeys.reveal.warning")}
-          meta={`${revealed.name} · #${revealed.id}`}
+          meta={`${revealed.key.name} · #${revealed.key.id}`}
+          extra={
+            <AgentGuideDownload
+              role={revealed.key.role}
+              keyName={revealed.key.name}
+              agentCode={revealed.agentCode}
+              apiKey={revealed.key.api_key}
+              slug={revealed.agentCode ?? `key-${revealed.key.id}`}
+            />
+          }
           onClose={() => setRevealed(null)}
         />
       )}

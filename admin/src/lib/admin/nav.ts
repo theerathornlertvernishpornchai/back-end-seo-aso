@@ -3,13 +3,16 @@ import {
   BookOpen,
   Bot,
   ClipboardCheck,
+  Gamepad2,
   History,
   Image,
   Inbox,
   KeyRound,
   LayoutDashboard,
+  Megaphone,
   Newspaper,
   PlugZap,
+  Rocket,
   ScrollText,
   Settings,
   Tags,
@@ -71,6 +74,8 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "consumers", href: "/admin/consumers", icon: PlugZap },
       { key: "webhooks", href: "/admin/webhooks", icon: Webhook, badge: { key: "webhookFailures", tone: "danger" } },
+      { key: "games", href: "/admin/games", icon: Gamepad2 },
+      { key: "ads", href: "/admin/ads", icon: Megaphone },
       { key: "apiDocs", href: "/admin/api-docs", icon: BookOpen },
     ],
   },
@@ -82,6 +87,7 @@ export const NAV: NavGroup[] = [
       { key: "users", href: "/admin/users", icon: Users },
       { key: "auditLogs", href: "/admin/audit-logs", icon: ScrollText },
       { key: "health", href: "/admin/health", icon: Activity },
+      { key: "deploy", href: "/admin/deploy", icon: Rocket },
     ],
   },
 ];
@@ -101,6 +107,7 @@ export const NAV_VISIBILITY: Record<string, Role[]> = {
   images: ["owner", "admin", "editor"],
   sources: ["owner", "admin"],
   consumers: ["owner", "admin"],
+  games: ["owner", "admin", "editor"],
   health: ["owner", "admin"],
   webhooks: ["owner", "admin", "viewer"],
   apiDocs: ["owner", "admin", "editor"],
@@ -108,6 +115,7 @@ export const NAV_VISIBILITY: Record<string, Role[]> = {
   settings: ["owner", "admin"],
   users: ["owner", "admin"],
   apiKeys: ["owner"],
+  deploy: ["owner", "admin"],
 };
 
 /** role เป็น undefined (ยังไม่มีระบบ login) = แสดงทุกเมนู */

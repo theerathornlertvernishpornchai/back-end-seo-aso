@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
@@ -9,14 +9,14 @@ import { Badge, Button, Card, CardHeader, Field, Input, Skeleton } from "../comp
 import { ApiError } from "../lib/api";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useAdminHealth, useAgents, useCreateAgent, useHasApiKey } from "../lib/queries";
+import { useAdminHealth, useAgents, useCreateAgent, useHasAccess } from "../lib/queries";
 
 const CODE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** แหล่งข่าว & บอท (สเปก §6.2): รายการบอท + สถานะการ ingest ล่าสุด (จาก health) + เพิ่มบอทใหม่ */
 export function SourcesPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const role = useCurrentRole();
   const agents = useAgents();
   const health = useAdminHealth();

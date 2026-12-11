@@ -11,6 +11,7 @@ const MIN_ROLE: Record<string, Role> = {
   "story.approve": "editor",
   "story.reject": "editor",
   "story.publish": "editor",
+  "story.unpublish": "editor",
   "raw.delete": "admin",
   "failed.retry": "admin",
   "webhook.retry": "admin",
@@ -22,7 +23,14 @@ const MIN_ROLE: Record<string, Role> = {
   "consumer.set_categories": "admin",
   "subscription.create": "admin",
   "api_key.manage": "owner",
+  "user.manage": "owner",
   "settings.edit": "admin",
+  "game.edit": "editor",
+  "game.publish": "admin",
+  "ads.edit": "editor",
+  "ads.delete": "admin",
+  "deploy.run": "admin",
+  "deploy.target": "owner",
 };
 
 /** role เป็น undefined = อนุญาต (ยังไม่มีระบบบทบาท) */

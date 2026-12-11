@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/admin/PageHeader";
@@ -6,7 +6,7 @@ import { LoadMore } from "../components/admin/LoadMore";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { ThaiTime } from "../components/admin/status";
 import { Button, Card, Input, Select, Skeleton } from "../components/ui";
-import { useAuditLogs, useHasApiKey } from "../lib/queries";
+import { useAuditLogs, useHasAccess } from "../lib/queries";
 
 const ENTITY_TYPES = [
   "story",
@@ -22,7 +22,7 @@ const ENTITY_TYPES = [
 /** Audit log (สเปก §6.2): บันทึกการกระทำที่เขียนลงฐานข้อมูล — กรองด้วยชนิดของ entity และ action (ตรงตัว) */
 export function AuditLogsPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const [params, setParams] = useSearchParams();
   const entity = ENTITY_TYPES.find((e) => e === params.get("entity")) ?? "";
   const action = params.get("action") ?? "";

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { Button, Card, Dialog, Field, Input, Skeleton } from "../components/ui";
 import { can } from "../lib/admin/permissions";
 import { useCurrentRole } from "../lib/admin/role";
-import { useCategories, useCreateCategory, useDeleteCategory, useHasApiKey, useRenameCategory } from "../lib/queries";
+import { useCategories, useCreateCategory, useDeleteCategory, useHasAccess, useRenameCategory } from "../lib/queries";
 import { ApiError } from "../lib/api";
 import type { CategoryDto, CategoryUsageDetails } from "../lib/types";
 
@@ -17,7 +17,7 @@ const CODE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export function CategoriesPage() {
   const { t } = useTranslation();
-  const hasKey = useHasApiKey();
+  const hasKey = useHasAccess();
   const role = useCurrentRole();
   const categories = useCategories();
   const [creating, setCreating] = useState(false);
