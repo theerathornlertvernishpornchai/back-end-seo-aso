@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ExternalLink, Image as ImageIcon, Link2, Plus, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "../components/admin/PageHeader";
+import { ProtectedImage } from "../components/admin/ProtectedImage";
 import { EmptyState, ErrorState, NeedApiKey } from "../components/admin/states";
 import { useToast } from "../components/admin/toast";
 import { Button, Card, Dialog, Field, Input, Select, Skeleton } from "../components/ui";
@@ -296,8 +297,8 @@ export function AdsPage() {
                   {bannersQuery.data.map((b) => (
                     <tr key={b.id} className="hover:bg-surface-2">
                       <td className="px-5 py-3">
-                        <img
-                          src={`/storage/banners/${b.storage_key}`}
+                        <ProtectedImage
+                          src={b.image_url}
                           alt={b.title}
                           className="h-12 max-w-[160px] rounded border border-border object-contain bg-surface-2"
                         />
@@ -478,8 +479,8 @@ export function AdsPage() {
             </label>
             {bUploaded && (
               <div className="mt-2 flex items-center gap-3">
-                <img
-                  src={`/storage/banners/${bUploaded.storage_key}`}
+                <ProtectedImage
+                  src={bUploaded.image_url}
                   alt="preview"
                   className="h-14 max-w-[200px] rounded border border-border object-contain"
                 />
