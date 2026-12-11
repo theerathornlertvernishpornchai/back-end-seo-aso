@@ -298,7 +298,7 @@ export function AdsPage() {
                     <tr key={b.id} className="hover:bg-surface-2">
                       <td className="px-5 py-3">
                         <ProtectedImage
-                          src={b.image_url}
+                          src={`/storage/media/${b.storage_key}`}
                           alt={b.title}
                           className="h-12 max-w-[160px] rounded border border-border object-contain bg-surface-2"
                         />
@@ -480,7 +480,7 @@ export function AdsPage() {
             {bUploaded && (
               <div className="mt-2 flex items-center gap-3">
                 <ProtectedImage
-                  src={bUploaded.image_url}
+                  src={`/storage/media/${bUploaded.storage_key}`}
                   alt="preview"
                   className="h-14 max-w-[200px] rounded border border-border object-contain"
                 />
