@@ -9,14 +9,18 @@ import { registerAdminReadRoutes } from "./routes/admin-read.js";
 import { registerAdminUserRoutes } from "./routes/admin-users.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDeployRoutes } from "./routes/deploy.js";
+import { registerGameRoutes } from "./routes/games.js";
+import { registerAdsRoutes } from "./routes/ads.js";
+import { LocalGameStorage } from "./lib/games.js";
 import { prisma } from "./db.js";
 
 export interface AppDeps {
   env: Env;
   storage: ImageStorage;
+  games?: LocalGameStorage;
 }
 
-export function buildApp({ env, storage }: AppDeps): FastifyInstance {
+export function buildApp({ env, storage, games = new LocalGameStorage(env.gameStorageDir) }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
@@ -64,6 +68,8 @@ export function buildApp({ env, storage }: AppDeps): FastifyInstance {
   registerAuthRoutes(app, { env });
   registerAdminUserRoutes(app);
   registerDeployRoutes(app, { env });
+  registerGameRoutes(app, { env, games });
+  registerAdsRoutes(app, { env, storage });
 
   return app;
 }

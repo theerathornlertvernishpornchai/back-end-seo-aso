@@ -96,6 +96,9 @@ model Category {
   consumers     ConsumerCategory[]
   rawItems      RawItem[]
   stories       Story[]
+  games         Game[]
+  promoLinks    PromoLink[]
+  adBanners     AdBanner[]
   subscriptions WebhookSubscription[]
 }
 
@@ -164,6 +167,8 @@ model Story {
   body              String      @db.Text
   summary           String?     @db.Text
   categoryId        Int?
+  /// เกมที่ข่าวนี้อ้างถึง (ข่าวโปรโมท/เกมนิวส์) — ว่างได้
+  relatedGameId     Int?
   tags              Json
   language          String      @db.VarChar(16)
   status            StoryStatus @default(draft)
@@ -176,6 +181,7 @@ model Story {
   updatedAt         DateTime    @updatedAt
 
   category        Category?         @relation(fields: [categoryId], references: [id])
+  relatedGame     Game?             @relation(fields: [relatedGameId], references: [id], onDelete: SetNull)
   approvedBy      ApiKey?           @relation("StoryApprovedBy", fields: [approvedByKeyId], references: [id])
   approvedByAdmin Admin?            @relation("StoryApprovedByAdmin", fields: [approvedByAdminId], references: [id])
   rawItems        RawItem[]
@@ -186,6 +192,7 @@ model Story {
   @@index([status, publishedAt])
   @@index([contentHash])
   @@index([createdAt])
+  @@index([relatedGameId, status, publishedAt])
 }
 
 model StorySource {
@@ -270,6 +277,57 @@ model AuditLog {
   @@index([createdAt])
 }
 
+// ---------- Games ----------
+
+enum GameStatus {
+  draft
+  published
+}
+
+/// เกมเว็บ (zip ที่ build แล้ว) — consumer ดึงรายการ/ไฟล์ผ่าน /v1/games ตามหมวดที่ตัวเองอ่านได้ เหมือนข่าว
+model Game {
+  id              Int        @id @default(autoincrement())
+  slug            String     @unique @db.VarChar(64)
+  title           String     @db.VarChar(191)
+  description     String?    @db.Text
+  categoryId      Int
+  tags            Json
+  status          GameStatus @default(draft)
+  /// เวอร์ชันที่ consumer ได้รับ (อ้างถึง GameVersion.id โดยไม่ผูก FK เพื่อเลี่ยงวงวน); ต้องตั้งก่อนเผยแพร่
+  activeVersionId Int?
+  publishedAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  category Category      @relation(fields: [categoryId], references: [id])
+  versions GameVersion[]
+  stories  Story[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model GameVersion {
+  id               Int      @id @default(autoincrement())
+  gameId           Int
+  version          Int
+  /// SHA-256 ของไฟล์ zip ที่เก็บไว้ (ชื่อไฟล์ = <sha256>.zip)
+  sha256           String   @db.Char(64)
+  bytes            Int
+  fileCount        Int
+  unpackedBytes    Int
+  /// โฟลเดอร์ห่อชั้นนอกใน zip (เช่น "dist/") ว่าง = index.html อยู่ที่ root ของ zip
+  rootPrefix       String   @default("") @db.VarChar(255)
+  notes            String?  @db.VarChar(500)
+  createdByAdminId Int?
+  createdByKeyId   Int?
+  createdAt        DateTime @default(now())
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, version])
+}
+
 // ---------- Server Deploy ----------
 
 enum DeployKind {
@@ -347,3 +405,46 @@ model Deployment {
 
   @@index([siteId, createdAt])
 }
+
+// ---------- Ads: Links & Banners ----------
+
+/// ลิงก์ปลายทาง (URL) สำหรับส่งให้เว็บ consumer ดึงไปใช้ (เปลี่ยนปลายทางจากหลังบ้านได้ทันที)
+model PromoLink {
+  id         Int      @id @default(autoincrement())
+  key        String   @db.VarChar(64)
+  label      String   @db.VarChar(191)
+  url        String   @db.Text
+  categoryId Int?
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([active, categoryId, sortOrder])
+}
+
+/// ป้ายโฆษณาแบนเนอร์หลายขนาดพร้อมลิงก์ปลายทางเมื่อคลิก
+model AdBanner {
+  id         Int      @id @default(autoincrement())
+  title      String   @db.VarChar(191)
+  slot       String   @db.VarChar(64)
+  storageKey String   @db.VarChar(255)
+  mime       String   @db.VarChar(64)
+  bytes      Int
+  width      Int
+  height     Int
+  targetUrl  String   @db.Text
+  categoryId Int?
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([active, slot, categoryId, sortOrder])
+  @@index([storageKey])
+}
+

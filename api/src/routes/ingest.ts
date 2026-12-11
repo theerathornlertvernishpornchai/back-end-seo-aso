@@ -5,6 +5,7 @@ import { prisma, writeAudit } from "../db.js";
 import { requireRole } from "../auth.js";
 import { conflict, forbidden, notFound, unprocessable } from "../lib/errors.js";
 import { fetchAndStoreImages, type ImageFailure, type ImageStorage, type StoredImage } from "../lib/images.js";
+import { GAME_SLUG_RE } from "../lib/games.js";
 import { assertEditable, canMergeBody, findMatchingStory, mergeBody, planMetadataFill } from "../lib/stories.js";
 import { attachImagesToStory } from "../lib/story-images.js";
 import { contentHash, normalizeUrl, sha256Hex } from "../lib/text.js";
@@ -23,6 +24,12 @@ export const ingestSchema = z.object({
   language: z.string().trim().min(2).max(16).default("th"),
   agent_id: z.string().trim().min(1).max(64),
   external_id: z.string().trim().min(1).max(191),
+  /** slug เกมที่มีในระบบแล้ว — ใช้ทำข่าวเกม / SEO ให้เว็บเกมดึงผ่าน /v1/game-news */
+  related_game_slug: z
+    .string()
+    .trim()
+    .regex(GAME_SLUG_RE, "invalid game slug")
+    .optional(),
 });
 
 export type IngestInput = z.infer<typeof ingestSchema>;
@@ -152,6 +159,16 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
       const category = await prisma.category.findUnique({ where: { code: input.category } });
       if (!category) throw unprocessable(`unknown category '${input.category}'`);
 
+      let relatedGameId: number | null = null;
+      if (input.related_game_slug) {
+        const game = await prisma.game.findUnique({
+          where: { slug: input.related_game_slug },
+          select: { id: true },
+        });
+        if (!game) throw unprocessable(`unknown related_game_slug '${input.related_game_slug}'`);
+        relatedGameId = game.id;
+      }
+
       let normalizedUrl: string;
       try {
         normalizedUrl = normalizeUrl(input.source_url);
@@ -200,12 +217,20 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
 
         if (match) {
           const story = await tx.story.findUniqueOrThrow({ where: { id: match.storyId } });
+          const patch: { body?: string; relatedGameId?: number } = {};
           if (canMergeBody(story.status)) {
             const merged = mergeBody(story.body, input.body, input.source_name);
             if (merged !== story.body) {
-              await tx.story.update({ where: { id: story.id }, data: { body: merged } });
+              patch.body = merged;
               bodyMerged = true;
             }
+          }
+          // เติมลิงก์เกมเฉพาะตอนยังว่าง (ไม่เขียนทับที่แอดมินตั้งไว้)
+          if (relatedGameId != null && story.relatedGameId == null && canMergeBody(story.status)) {
+            patch.relatedGameId = relatedGameId;
+          }
+          if (Object.keys(patch).length > 0) {
+            await tx.story.update({ where: { id: story.id }, data: patch });
           }
           storyId = story.id;
           storyStatus = story.status;
@@ -217,6 +242,7 @@ export function registerIngestRoutes(app: FastifyInstance, deps: { env: Env; sto
               body: input.body,
               summary: input.summary ?? null,
               categoryId: category.id,
+              relatedGameId,
               tags: input.tags,
               language: input.language,
               contentHash: hashes.contentHash,

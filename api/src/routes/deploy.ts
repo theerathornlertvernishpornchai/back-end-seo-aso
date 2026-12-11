@@ -1,9 +1,7 @@
-import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Transform, type Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import type { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -12,6 +10,7 @@ import { actorOf, requireAdmin } from "../auth.js";
 import { prisma, writeAudit } from "../db.js";
 import { conflict, HttpError, notFound, unprocessable } from "../lib/errors.js";
 import { encryptSecret, parseSecretKey } from "../lib/secretbox.js";
+import { receiveToFile } from "../lib/upload.js";
 import { listZip } from "../lib/deploy/archive.js";
 import { ensureDnsRecord, findDnsRecords, listZones, type CloudflareZone } from "../lib/deploy/cloudflare.js";
 import { probeHttp, siteState, type HttpProbe } from "../lib/deploy/health.js";
@@ -75,7 +74,8 @@ const siteBody = z.object({
   target_id: z.number().int().positive(),
   name: z.string().trim().regex(SLUG_RE, "use lowercase letters, digits or - (max 40)"),
   kind: z.enum(["static", "spa", "nextjs"]),
-  domain: z.string().trim().max(253).optional(),
+  // รับ Unicode (โดเมนไทย) ได้; normalizeDomain จะแปลงเป็น Punycode ที่ยาวไม่เกิน 253
+  domain: z.string().trim().max(512).optional(),
   zone_id: z.string().trim().min(1).max(64).optional(),
   /** โดเมนนี้ถูกไซต์อื่นใช้อยู่ → ลบไซต์เดิมทิ้งทั้งหมดแล้วสร้างไซต์ใหม่แทน (ต้องส่ง true ชัดเจน) */
   replace_existing: z.boolean().optional(),
@@ -84,7 +84,7 @@ const siteBody = z.object({
 const statusQuery = z.object({ deep: z.enum(["0", "1"]).default("0") });
 
 const domainCheckQuery = z.object({
-  domain: z.string().trim().min(1).max(253),
+  domain: z.string().trim().min(1).max(512),
   zone_id: z.string().trim().min(1).max(64).optional(),
   target_id: z.coerce.number().int().positive().optional(),
 });
@@ -171,21 +171,6 @@ function requireSecretKey(env: Env): void {
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
-}
-
-/** รับ body เป็น stream ลงไฟล์ชั่วคราว พร้อมนับไบต์จริง (ไม่เชื่อ content-length) */
-async function receiveToFile(source: Readable, dest: string, maxBytes: number): Promise<number> {
-  let total = 0;
-  const counter = new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      total += chunk.length;
-      if (total > maxBytes) cb(new HttpError(413, "payload_too_large", `upload is larger than ${maxBytes} bytes`));
-      else cb(null, chunk);
-    },
-  });
-  await pipeline(source, counter, createWriteStream(dest, { mode: 0o600 }));
-  if (total === 0) throw unprocessable("empty upload");
-  return total;
 }
 
 const ZONE_CACHE_MS = 60_000;

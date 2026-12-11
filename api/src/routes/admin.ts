@@ -65,6 +65,13 @@ const storyPatchBody = z
     summary: z.string().trim().max(2000).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
     category_code: z.string().trim().min(1).max(64).optional(),
+    /** slug เกมที่จะผูก — ส่ง null เพื่อเคลียร์ */
+    related_game_slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "invalid game slug")
+      .nullable()
+      .optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: "nothing to update" });
 
@@ -420,12 +427,25 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env; stor
         categoryId = c.id;
       }
 
+      let relatedGameId: number | null | undefined;
+      if (patch.related_game_slug !== undefined) {
+        if (patch.related_game_slug === null) {
+          relatedGameId = null;
+        } else {
+          const g = await tx.game.findUnique({ where: { slug: patch.related_game_slug }, select: { id: true } });
+          if (!g) throw unprocessable(`unknown related_game_slug '${patch.related_game_slug}'`);
+          relatedGameId = g.id;
+        }
+      }
+
       const data: Prisma.StoryUpdateInput = {};
       if (patch.title !== undefined) data.title = patch.title;
       if (patch.body !== undefined) data.body = patch.body;
       if (patch.summary !== undefined) data.summary = patch.summary;
       if (patch.tags !== undefined) data.tags = patch.tags;
       if (categoryId !== undefined) data.category = { connect: { id: categoryId } };
+      if (relatedGameId === null) data.relatedGame = { disconnect: true };
+      else if (relatedGameId !== undefined) data.relatedGame = { connect: { id: relatedGameId } };
 
       await tx.story.update({ where: { id }, data });
       await writeAudit(tx, {
@@ -496,6 +516,18 @@ export function registerAdminRoutes(app: FastifyInstance, deps: { env: Env; stor
         detail: { webhook_deliveries_enqueued: enqueued },
       });
       return { ...dto, webhook_deliveries_enqueued: enqueued };
+    });
+  });
+
+  // คืนจากเผยแพร่ → อนุมัติแล้ว: หายจาก feed ของ consumer ทันที แต่ยังอยู่คิวรอเผยแพร่
+  app.post<{ Params: { id: string } }>("/v1/admin/stories/:id/unpublish", editor, async (request) => {
+    const id = parseIdParam(request.params);
+    return prisma.$transaction(async (tx) => {
+      const current = await lockStory(tx, id);
+      assertTransition(current.status, "unpublish");
+      await tx.story.update({ where: { id }, data: { status: "approved", publishedAt: null } });
+      await writeAudit(tx, { ...actorOf(request), action: "story.unpublish", entityType: "story", entityId: id });
+      return loadStoryDto(tx, id, base);
     });
   });
 

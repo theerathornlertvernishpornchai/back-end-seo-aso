@@ -97,6 +97,12 @@ describe("story state machine", () => {
     assert.throws(() => assertTransition("draft", "publish"));
   });
 
+  test("unpublish only from published back to approved queue", () => {
+    assert.doesNotThrow(() => assertTransition("published", "unpublish"));
+    assert.throws(() => assertTransition("approved", "unpublish"));
+    assert.throws(() => assertTransition("draft", "unpublish"));
+  });
+
   test("reject from draft or approved, not from published", () => {
     assert.doesNotThrow(() => assertTransition("draft", "reject"));
     assert.doesNotThrow(() => assertTransition("approved", "reject"));

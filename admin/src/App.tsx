@@ -20,6 +20,8 @@ import { SourcesPage } from "./pages/SourcesPage";
 import { ImagesPage } from "./pages/ImagesPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { DeployPage } from "./pages/DeployPage";
+import { GamesPage } from "./pages/GamesPage";
+import { AdsPage } from "./pages/AdsPage";
 
 /** 17 หน้าตาม IA (สเปก §4.2) — หน้าที่ยังไม่มี endpoint (settings) ใช้ PendingPage */
 export default function App() {
@@ -50,6 +52,8 @@ export default function App() {
         <Route path="audit-logs" element={<AuditLogsPage />} />
         <Route path="health" element={<HealthPage />} />
         <Route path="deploy" element={<DeployPage />} />
+        <Route path="games" element={<GamesPage />} />
+        <Route path="ads" element={<AdsPage />} />
 
         <Route path="*" element={<NotFoundPage />} />
       </Route>

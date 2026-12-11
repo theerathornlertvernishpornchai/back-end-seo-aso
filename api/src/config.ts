@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -25,10 +26,17 @@ const envSchema = z.object({
   DEPLOY_MAX_UNPACKED_BYTES: z.coerce.number().int().positive().default(500 * 1024 * 1024),
   DEPLOY_MAX_FILES: z.coerce.number().int().positive().default(20_000),
   DEPLOY_TMP_DIR: z.string().optional(),
+  // ---- Games (zip ของเกมที่ build แล้ว) ----
+  /** ที่เก็บ zip ของเกม; ไม่ตั้ง = โฟลเดอร์ "games" ข้างๆ STORAGE_DIR */
+  GAME_STORAGE_DIR: z.string().optional(),
+  GAME_MAX_BYTES: z.coerce.number().int().positive().default(50 * 1024 * 1024),
+  GAME_MAX_UNPACKED_BYTES: z.coerce.number().int().positive().default(200 * 1024 * 1024),
+  GAME_MAX_FILES: z.coerce.number().int().positive().default(5_000),
 });
 
 export type Env = z.infer<typeof envSchema> & {
   webhookAllowedDomains: string[];
+  gameStorageDir: string;
 };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -42,6 +50,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const data = parsed.data;
   return {
     ...data,
+    gameStorageDir: data.GAME_STORAGE_DIR ?? join(dirname(resolve(data.STORAGE_DIR)), "games"),
     webhookAllowedDomains: data.WEBHOOK_ALLOWED_DOMAINS.split(",")
       .map((d) => d.trim().toLowerCase())
       .filter(Boolean),

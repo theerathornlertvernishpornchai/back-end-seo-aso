@@ -9,7 +9,7 @@
 ## ขอบเขตเฟส 1
 
 - **รับเข้า:** `POST /v1/ingest` ให้บอทส่งข่าวเข้ามา
-- **ส่งออก:** pull API แยกตามหมวด (`GET /v1/feed`, `GET /v1/stories/:id`) พร้อม consumer API key ที่จำกัดหมวด และ webhook ที่ push ไปเฉพาะโดเมนใน allowlist
+- **ส่งออก:** pull API แยกตามหมวด (`GET /v1/feed`, `GET /v1/stories/:id`, `GET /v1/game-news`) พร้อม consumer API key ที่จำกัดหมวด และ webhook ที่ push ไปเฉพาะโดเมนใน allowlist
 - **อนุมัติข่าว:** ผ่าน API ของแอดมิน (`/v1/admin/...`) และหน้าหลังบ้านใน `admin/`
 - **หน้าแอดมิน (React + Vite ใน `admin/`):** มี UI และหน้าหลัก login ด้วยอีเมลรหัสผ่าน (บทบาท owner/admin/editor/viewer) หรือใช้ admin API key ก็ได้
 
