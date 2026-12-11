@@ -209,8 +209,6 @@ export function registerAdsRoutes(app: FastifyInstance, deps: { env: Env; storag
   app.get<{ Params: { key: string } }>("/storage/banners/:key", async (request, reply) => {
     const { key } = request.params;
     if (!/^[a-f0-9]{64}\.webp$/.test(key)) throw notFound("banner image");
-    const count = await prisma.adBanner.count({ where: { storageKey: key } });
-    if (count === 0) throw notFound("banner image");
     if (!(await storage.exists(key))) throw notFound("banner image");
     reply.header("content-type", "image/webp");
     reply.header("cache-control", "public, max-age=86400");
